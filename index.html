@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Duet · Совместный просмотр</title><link rel="stylesheet" href="style.css">
+<script defer src="night.js"></script><script defer src="peerjs.min.js"></script><script defer src="app.js"></script></head>
+<body>
+<header><strong><svg viewBox="0 0 42 36" width="42" height="36" fill="currentColor"><path d="M3 7Q3 1 9 5L25 15Q30 18 25 21L9 31Q3 35 3 29Z"/><path d="M20 5L37 15Q42 18 37 21L20 31" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>duet</strong>
+<div id="status">Совместный просмотр</div>
+<button id="invite" hidden>Скопировать ссылку</button>
+<button id="leave" hidden>Выйти</button></header>
+<main>
+<section id="stage">
+<canvas width="640" height="360" id="night"></canvas>
+<video id="screen" autoplay playsinline muted></video>
+<form id="login">
+<h1>Смотрим<br>вместе<span>?</span></h1>
+<p id="intro">Комната на двоих с голосом и чатом</p>
+<label for="nick">Твой ник</label>
+<input id="nick" required maxlength="24" autocomplete="nickname" placeholder="Как тебя называть?">
+<button class="primary" id="enter">Создать комнату <b>→</b></button>
+<p id="error" role="alert"></p>
+</form>
+<div id="empty" hidden><h2></h2><p></p><button class="primary" id="start">Поделиться вкладкой</button></div>
+<button id="unlock" hidden>Включить звук и видео</button>
+<div id="controls" hidden>
+<button id="mic">Микрофон выкл.</button>
+<button id="share">Показать вкладку</button>
+<label id="sound"><span>Видео</span><input id="volume" type="range" value="100" aria-label="Громкость видео"><output>100%</output></label>
+<button id="full" title="На весь экран" aria-label="На весь экран">⛶</button>
+</div>
+<div id="notice" hidden role="status"></div>
+</section>
+<aside hidden>
+<div id="people"><div id="me"></div><div id="friend"></div></div>
+<nav><button class="active" id="chat">Чат</button><button id="ideas">Что включить</button></nav>
+<div id="messages"></div>
+<form id="composer"><input id="text" placeholder="Сообщение…" maxlength="1000" required aria-label="Сообщение"><button class="primary" aria-label="Отправить">↑</button></form>
+</aside>
+</main><audio id="voice" autoplay></audio>
+</body></html>
+
