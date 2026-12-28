@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id)
 const video=$('screen'), voice=$('voice')
-const requested=location.hash.slice(1)
+const requested=location.hash.slice(1).trim()
 let socket,pc,host,nick,peer,microphone,display,slots=[],master=1,ideas=false,noticeTimer
 let records=[]
 if(requested){
@@ -256,6 +256,8 @@ $('login').onsubmit=e=>{
   localStorage.setItem('duetNick',nick)
   $('enter').disabled=true
   $('error').textContent=''
+  $('error').style.position='static'
+  $('error').style.marginBottom='0'
   joinRoom(closeRoom)
   function closeRoom(e){
     if(!$('login').hidden){
@@ -313,24 +315,61 @@ function receiveMessage(message){
       if(!host&&Number.isFinite(message.value)&&message.value>=0&&message.value<=1)dispatch(message)
   }
 }
-function joinRoom(closeRoom){
-  const current=broker=new Peer({config:rtcConfig,secure:true})
-  const fail=text=>{
-    if(current!==broker||$('login').hidden)return
-    broker=null
-    current.destroy()
-    $('enter').disabled=false
-    $('error').textContent=text
+function joinRoom(closeRoom,attempt=1){
+  const button=$('enter')
+  const errorLabel=$('error')
+  function showError(text){
+    button.disabled=false
+    button.textContent=requested?'Войти в комнату':'Создать комнату'
+    errorLabel.textContent=text
   }
-  const deadline=setTimeout(()=>fail('Нет связи. Проверь ссылку и сеть.'),22000)
+  if(typeof RTCPeerConnection!=='function'){
+    showError('WebRTC недоступен. Открой ссылку прямо в Safari и проверь ограничения браузера.')
+    return
+  }
+  if(typeof Peer!=='function'){
+    showError('Модуль связи не загрузился. Обнови страницу.')
+    return
+  }
+  button.textContent=attempt===1?'Подключаемся…':'Повторное подключение…'
+  // Generate the broker ID locally so joining needs only the signaling socket.
+  const bytes=crypto.getRandomValues(new Uint8Array(16))
+  const localId=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
+  const current=broker=new Peer(localId,{config:rtcConfig,secure:true})
+  let opened=false
+  function fail(text,retry=false){
+    if(current!==broker||$('login').hidden)return
+    clearTimeout(deadline)
+    broker=null
+    socket=null
+    current.destroy()
+    if(retry&&attempt===1){
+      setTimeout(()=>joinRoom(closeRoom,2),800)
+      return
+    }
+    showError(text)
+  }
+  const deadline=setTimeout(()=>{
+    if(opened)fail('Нет прямой связи с ведущим. Попробуй другую сеть (P2P).')
+    else fail('Сервер связи недоступен. Проверь интернет (WebSocket).',true)
+  },22000)
   function ready(id,role,volume=1,history=[]){
     clearTimeout(deadline)
     dispatch({type:'joined',id,role,volume,history,...rtcConfig})
   }
   current.on('error',error=>{
     if(current!==broker)return
-    if(!$('login').hidden)fail(error.type==='peer-unavailable'?'Комната закрыта или ссылка устарела':'Ошибка подключения. Попробуй ещё раз.')
-    else notify('Проблема соединения. Проверь сеть.')
+    if($('login').hidden){
+      notify('Проблема соединения ('+error.type+')')
+      return
+    }
+    switch(error.type){
+      case 'peer-unavailable':return fail('Комната закрыта или ссылка устарела')
+      case 'browser-incompatible':return fail('Браузер ограничил WebRTC. Открой ссылку в актуальной версии Safari.')
+      case 'invalid-id':return fail('Проверь, что ссылка скопирована целиком.')
+      case 'webrtc':return fail('Не удалось установить связь с ведущим (WebRTC). Попробуй другую сеть.',true)
+      default:return fail('Не удалось связаться с PeerJS ('+error.type+'). Проверь сеть.',true)
+    }
   })
   current.on('disconnected',()=>{
     if(!current.destroyed)setTimeout(()=>{
@@ -338,6 +377,9 @@ function joinRoom(closeRoom){
     },2500)
   })
   current.on('open',id=>{
+    if(current!==broker)return
+    opened=true
+    if(requested&&!$('login').hidden)button.textContent='Входим в комнату…'
     if(!requested){
       if(!$('login').hidden)ready(id,'host')
       return
@@ -352,6 +394,7 @@ function joinRoom(closeRoom){
     })
     let joined=false
     channel.on('data',msg=>{
+      if(current!==broker)return
       if(joined)return receiveMessage(msg)
       if(msg.type==='full')return fail('Оба места заняты')
       if(msg.type!=='welcome')return
