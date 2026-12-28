@@ -1,33 +1,165 @@
 const $=id=>document.getElementById(id)
-const video=$('screen'), voice=$('voice')
-const requested=location.hash.slice(1).trim()
-let socket,pc,host,nick,peer,microphone,display,slots=[],master=1,ideas=false,noticeTimer
-let records=[]
-if(requested){
-  $('enter').textContent='Войти в комнату →'
-  $('intro').textContent='Тебя пригласили на совместный просмотр'
+const video=$('screen')
+const endpoint='https://duet-rooms-7qp9.juicycivet4.chatgpt.site/api'
+const links=new Map()
+let session,room,host,nick,microphone,display,ideas=false,master=1,noticeTimer
+let records=[],ack=0,after=0,volumeTimer
+let requested=location.hash.slice(1)
+async function api(op,fields={}){
+  const res=await fetch(endpoint,{method:'POST',body:JSON.stringify({...session,...fields,op}),cache:'no-store'})
+  if(!res.ok)throw Error('Сервер недоступен ('+res.status+')')
+  const result=await res.json()
+  if(result.ended&&session)exitRoom(false)
+  if(result.error)throw Error(result.error)
+  return result
 }
-$('nick').value=localStorage.getItem('duetNick')||''
+function send(op,fields){
+  return api(op,fields).catch(e=>notify(e.message))
+}
 function notify(text){
   $('notice').textContent=text
   $('notice').hidden=false
   clearTimeout(noticeTimer)
-  noticeTimer=setTimeout(()=>$('notice').hidden=true,4500)
+  noticeTimer=setTimeout(()=>$('notice').hidden=true,5000)
 }
-function send(type,fields={}){
-  transmit({type,...fields})
+function directory(open){
+  $('directory').hidden=!open
+  $('login').hidden=open
+  $('rooms').classList.toggle('active',open)
+  $('new').classList.toggle('active',!open)
 }
-function signal(data){send('signal',{data})}
-function person(id,name,on){
-  const icon=document.createElement('i'),label=document.createElement('small')
-  icon.textContent=name?.[0]?.toUpperCase()||'+'
-  label.textContent=name?(on?'Микр. вкл.':'Микр. выкл.'):''
-  $(id).replaceChildren(icon,name||'Ждём друга',label)
+async function loadList(){
+  directory(true)
+  $('list').textContent='Загружаем…'
+  try{
+    const {rooms}=await api('list')
+    $('list').textContent=rooms.length?'':'Открытых комнат пока нет'
+    for(const entry of rooms){
+      const button=document.createElement('button')
+      const seats=document.createElement('small')
+      seats.textContent=entry.count+' / '+entry.limit
+      button.append(entry.title,seats)
+      button.disabled=entry.count>=entry.limit
+      button.onclick=()=>selectRoom(entry.id)
+      $('list').append(button)
+    }
+  }catch(e){$('list').textContent=e.message}
 }
-function showScreen(active){
-  $('stage').classList.toggle('playing',active)
-  $('empty').hidden=active
-  if(active)play(video)
+$('rooms').onclick=$('refresh').onclick=loadList
+$('new').onclick=()=>location.replace(location.pathname+'?create='+Date.now())
+$('nick').value=localStorage.getItem('duetNick')||''
+$('locked').onchange=()=>{
+  if(!requested&&!session)$('intro').textContent=$('locked').checked?'Вход по ссылке и паролю. В списке не видна.':'Комната будет видна всем во вкладке «Комнаты».'
+  $('passrow').hidden=!$('locked').checked
+  $('pass').required=$('locked').checked&&!session
+}
+async function selectRoom(id){
+  directory(false)
+  requested=id
+  history.replaceState(null,'',location.pathname+'?v=3#'+id)
+  $('error').textContent=''
+  $('enter').disabled=true
+  $('enter').textContent='Войти в комнату'
+  document.querySelector('h1').textContent='Приглашение'
+  $('intro').textContent='Проверяем комнату…'
+  $('options').classList.add('joining')
+  $('passrow').hidden=true
+  try{
+    const info=await api('info',{id})
+    if(id!==requested)return
+    document.querySelector('h1').textContent=info.title
+    $('intro').textContent=(info.locked?'По паролю':'Открытая комната')+' · '+info.count+' из '+info.limit
+    $('locked').checked=info.locked
+    $('locked').onchange()
+    $('enter').disabled=false
+  }catch(e){
+    $('intro').textContent=''
+    $('error').textContent=e.message
+  }
+}
+if(requested)selectRoom(requested)
+else $('locked').onchange()
+function preferences(){
+  return {title:$('title').value,limit:Number($('limit').value),locked:$('locked').checked,
+    password:$('locked').checked?$('pass').value:''}
+}
+$('login').onsubmit=async e=>{
+  e.preventDefault()
+  nick=$('nick').value.trim()
+  if(!nick)return
+  $('enter').disabled=true
+  $('error').textContent=''
+  try{
+    localStorage.setItem('duetNick',nick)
+    const result=await api(requested?'join':'create',{...preferences(),nick,id:requested})
+    session=result
+    host=!requested
+    $('pass').value=''
+    history.replaceState(null,'',location.pathname+'?v=3#'+result.id)
+    $('lobby').hidden=true
+    window.scrollTo(0,0)
+    document.body.classList.add('inside')
+    document.querySelector('aside').hidden=false
+    for(const id of ['leave','controls','empty','invite'])$(id).hidden=false
+    for(const id of ['settings','share','start'])$(id).hidden=!host
+    document.querySelector('h2').textContent=host?'Комната готова':'Ждём показ'
+    document.querySelector('#empty p').textContent=host?'Отправь ссылку друзьям. Выбери вкладку и включи передачу звука.':'Видео появится здесь, когда ведущий поделится вкладкой.'
+    document.querySelector('#sound span').textContent=host?'У зрителей':'Видео'
+    $('status').textContent='Подключение…'
+    $('settings').disabled=true
+    render()
+    poll()
+  }catch(err){
+    $('error').textContent=err.message
+    $('enter').disabled=false
+    if(requested&&err.message.includes('пароль')){
+      $('locked').checked=true
+      $('locked').onchange()
+    }
+  }
+}
+$('settings').onclick=()=>{
+  $('editFields').append($('options'))
+  $('title').value=room.title
+  $('limit').value=room.limit
+  $('locked').checked=room.locked
+  $('pass').placeholder=room.locked?'Оставь пустым для сохранения пароля':'Новый пароль'
+  $('locked').onchange()
+  $('issue').textContent=''
+  $('config').showModal()
+}
+$('cancel').onclick=()=>$('config').close()
+$('config').onclose=()=>{$('pass').value=''}
+$('edit').onsubmit=async e=>{
+  e.preventDefault()
+  try{
+    await api('settings',preferences())
+    $('config').close()
+    notify('Настройки сохранены')
+  }catch(err){$('issue').textContent=err.message}
+}
+function exitRoom(inform=true){
+  if(session&&inform)navigator.sendBeacon(endpoint,JSON.stringify({...session,op:'leave'}))
+  session=null
+  history.replaceState(null,'',location.pathname)
+  location.reload()
+}
+$('leave').onclick=()=>exitRoom()
+window.addEventListener('pagehide',()=>{
+  if(session)navigator.sendBeacon(endpoint,JSON.stringify({...session,op:'leave'}))
+})
+function showPeople(){
+  $('status').textContent=room.title+' · '+room.count+'/'+room.limit+(room.locked?' · По паролю':'')
+  $('people').replaceChildren()
+  for(const person of room.members){
+    const row=document.createElement('div')
+    const avatar=document.createElement('i')
+    avatar.textContent=person.nick[0].toUpperCase()
+    const label=document.createElement('small')
+    label.textContent=(person.id===room.host?'Ведущий · ':'')+(person.mic?'Микр. вкл.':'Микр. выкл.')
+    row.append(avatar,person.nick+(person.id===session.me?' (ты)':''),label)
+    $('people').append(row)
+  }
 }
 function play(el){
   if(el.srcObject)el.play().catch(e=>{if(e.name==='NotAllowedError')$('unlock').hidden=false})
@@ -35,79 +167,144 @@ function play(el){
 $('unlock').onclick=()=>{
   $('unlock').hidden=true
   play(video)
-  play(voice)
+  for(const link of links.values())play(link.audio)
 }
-function resetPeer(){
-  pc?.close()
-  pc=null
-  slots=[]
-  voice.srcObject=null
-  if(!host){video.srcObject=null;showScreen(false)}
-  peer=null
-  person('friend')
-  $('status').textContent='1 из 2'
+function showScreen(active){
+  $('stage').classList.toggle('playing',active)
+  $('empty').hidden=active
+  if(active)play(video)
 }
-let iceServers
-async function connect(){
-  const connection=pc=new RTCPeerConnection({iceServers})
-  connection.onicecandidate=e=>{
-    if(connection===pc&&e.candidate)signal({candidate:e.candidate})
-  }
-  connection.onconnectionstatechange=()=>{
-    if(connection!==pc)return
-    const state=connection.connectionState
-    $('status').textContent=state==='connected'?'В комнате · 2 из 2':'Соединяемся…'
-    if(state==='failed'){
-      $('status').textContent='Нет медиасвязи'
-      notify('Не удалось соединиться. Проверьте сеть и настройки TURN.')
+function peerLink(id){
+  const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'},{urls:'stun:stun.l.google.com:19302'}]})
+  const audio=document.createElement('audio')
+  audio.autoplay=true
+  document.body.append(audio)
+  const link={id,pc,audio,slots:[],sending:Promise.resolve()}
+  links.set(id,link)
+  pc.onconnectionstatechange=()=>{
+    if(pc.connectionState==='failed'){
+      notify('Нет прямой связи. Попробуйте другую сеть.')
+      if(id===room.host)waiting('Видео недоступно в этой сети')
     }
   }
+  pc.ontrack=({track})=>{
+    if(track.kind==='video')track.onunmute=()=>{if(room.sharing)showScreen(true)}
+  }
+  return link
+}
+function waiting(title){
+  showScreen(false)
+  document.querySelector('h2').textContent=title
+}
+function drop(link){
+  link.pc.close()
+  link.audio.remove()
+  links.delete(link.id)
+}
+async function attachLink(link){
+  const slots=link.slots
+  if(!slots.length)return
+  await slots[0].sender.replaceTrack(microphone||null)
   if(host){
-    for(const kind of ['audio','video','audio']){
-      slots.push(connection.addTransceiver(kind,{direction:'sendrecv'}))
-    }
-    await attach()
-    receive()
-    await connection.setLocalDescription(await connection.createOffer())
-    signal({description:connection.localDescription})
-    shareState()
+    await slots[1].sender.replaceTrack(display?.getVideoTracks()[0]||null)
+    await slots[2].sender.replaceTrack(display?.getAudioTracks()[0]||null)
   }
 }
 function attach(){
-  return Promise.all([
-    slots[0].sender.replaceTrack(microphone||null),
-    slots[1].sender.replaceTrack(display?.getVideoTracks()[0]||null),
-    slots[2].sender.replaceTrack(display?.getAudioTracks()[0]||null)
-  ])
+  return Promise.all([...links.values()].map(attachLink))
 }
-function receive(){
-  voice.srcObject=new MediaStream([slots[0].receiver.track])
-  play(voice)
-  if(!host){
+function receive(link){
+  const [voice,picture,sound]=link.slots
+  link.audio.srcObject=new MediaStream([voice.receiver.track])
+  play(link.audio)
+  if(link.id===room.host){
     video.muted=false
-    video.srcObject=new MediaStream([slots[1].receiver.track,slots[2].receiver.track])
+    video.srcObject=new MediaStream([picture.receiver.track,sound.receiver.track])
+    if(room.sharing)showScreen(true)
   }
 }
-async function handleSignal(data){
-  if(!pc)return
-  if(data.candidate)return pc.addIceCandidate(data.candidate)
-  if(data.description){
-    await pc.setRemoteDescription(data.description)
-    if(!host){
-      slots=pc.getTransceivers()
-      slots[0].direction='sendrecv'
-      await attach()
-      receive()
-      await pc.setLocalDescription(await pc.createAnswer())
-      signal({description:pc.localDescription})
-    }
-  }else if(!host&&typeof data.sharing==='boolean'){
-    showScreen(data.sharing)
-    if(data.sharing&&!data.sound)notify('Ведущий делится без звука')
+async function describe(link,description){
+  const {pc,id}=link
+  await pc.setLocalDescription(description)
+  // Group candidates with the SDP and forward late ones in order.
+  if(pc.iceGatheringState!=='complete'){
+    await new Promise(resolve=>{
+      const timer=setTimeout(resolve,1400)
+      pc.onicegatheringstatechange=()=>{
+        if(pc.iceGatheringState==='complete'){clearTimeout(timer);resolve()}
+      }
+    })
   }
+  if(links.get(id)!==link)return
+  const post=data=>{
+    link.sending=link.sending.then(()=>send('signal',{to:id,data}))
+  }
+  post({description:pc.localDescription.toJSON()})
+  pc.onicecandidate=e=>{if(e.candidate)post({candidate:e.candidate.toJSON()})}
+}
+async function offer(link){
+  for(const kind of host?['audio','video','audio']:['audio']){
+    link.slots.push(link.pc.addTransceiver(kind,{direction:'sendrecv'}))
+  }
+  await attachLink(link)
+  receive(link)
+  await describe(link,await link.pc.createOffer())
+}
+async function accept({from,data}){
+  const link=links.get(from)
+  if(!link)return
+  if(data.candidate)return link.pc.addIceCandidate(data.candidate)
+  await link.pc.setRemoteDescription(data.description)
+  if(data.description.type==='offer'){
+    link.slots=link.pc.getTransceivers()
+    link.slots[0].direction='sendrecv'
+    await attachLink(link)
+    receive(link)
+    await describe(link,await link.pc.createAnswer())
+  }
+}
+function syncLinks(){
+  if(!window.RTCPeerConnection)return
+  const ids=room.members.map(m=>m.id)
+  for(const link of links.values())if(!ids.includes(link.id))drop(link)
+  for(const [index,id] of ids.entries()){
+    if(id===session.me||links.has(id))continue
+    const link=peerLink(id)
+    if(index>ids.indexOf(session.me))offer(link).catch(()=>notify('Не удалось начать медиасвязь'))
+  }
+}
+async function poll(){
+  try{
+    const previous=room
+    room=await api('poll',{after,ack})
+    if(!session)return
+    $('settings').disabled=false
+    showPeople()
+    syncLinks()
+    for(const signal of room.signals){
+      try{await accept(signal)}catch{notify('Ошибка подключения видео')}
+      ack=signal.seq
+    }
+    if(room.chat.length){
+      records=records.concat(room.chat).slice(-100)
+      after=records[records.length-1].seq
+      render()
+    }
+    if(!host){
+      master=room.volume
+      adjust()
+      if(previous?.sharing!==room.sharing){
+        if(!room.sharing)waiting('Ждём показ')
+        else if(video.srcObject)showScreen(true)
+        else waiting('Подключаем видео…')
+      }
+      if(!window.RTCPeerConnection)waiting('Браузер ограничил WebRTC')
+    }
+  }catch(e){$('status').textContent='Восстанавливаем связь…'}
+  if(session)setTimeout(poll,900)
 }
 function shareState(){
-  signal({sharing:!!display,sound:!!display?.getAudioTracks().length})
+  send('sharing',{on:!!display,sound:!!display?.getAudioTracks().length})
 }
 async function stopShare(){
   display?.getTracks().forEach(track=>track.stop())
@@ -116,10 +313,11 @@ async function stopShare(){
   showScreen(false)
   $('share').textContent='Показать вкладку'
   shareState()
-  if(slots.length)await attach()
+  await attach()
 }
 $('start').onclick=$('share').onclick=async()=>{
   if(display)return stopShare()
+  if(!navigator.mediaDevices?.getDisplayMedia)return notify('Для показа вкладки открой комнату на ПК в Chrome.')
   try{
     display=await navigator.mediaDevices.getDisplayMedia({
       video:{displaySurface:'browser',frameRate:30},audio:true,
@@ -130,7 +328,7 @@ $('start').onclick=$('share').onclick=async()=>{
     video.muted=true
     showScreen(true)
     $('share').textContent='Остановить показ'
-    if(slots.length)await attach()
+    await attach()
     shareState()
     if(!display.getAudioTracks().length)notify('Нет звука. Выбери вкладку и включи передачу её аудио.')
   }catch(e){
@@ -144,7 +342,7 @@ $('mic').onclick=async()=>{
       const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})
       microphone=stream.getAudioTracks()[0]
       microphone.onended=updateMic
-      if(slots.length)await attach()
+      await attach()
     }else microphone.enabled=!microphone.enabled
     updateMic()
   }catch{notify('Микрофон недоступен. Проверь разрешение в браузере.')}
@@ -154,22 +352,28 @@ function updateMic(){
   const on=microphone.enabled&&microphone.readyState==='live'
   $('mic').textContent=on?'Микрофон вкл.':'Микрофон выкл.'
   $('mic').classList.toggle('on',on)
-  person('me',nick,on)
   send('mic',{on})
 }
 function adjust(){
   const value=Number($('volume').value)
   document.querySelector('output').value=value+'%'
-  if(host)send('volume',{value:value/100})
+  if(host){
+    clearTimeout(volumeTimer)
+    volumeTimer=setTimeout(()=>send('volume',{value:value/100}),120)
+  }
   else video.volume=master*value/100
 }
 $('volume').oninput=adjust
-$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('stage').requestFullscreen()
+$('full').onclick=()=>{
+  if(document.fullscreenElement)return document.exitFullscreen()
+  if($('stage').requestFullscreen)return $('stage').requestFullscreen()
+  if(video.webkitEnterFullscreen&&video.videoWidth)return video.webkitEnterFullscreen()
+  notify('Полный экран недоступен')
+}
 $('invite').onclick=async()=>{
   try{await navigator.clipboard.writeText(location.href);notify(['localhost','127.0.0.1'].includes(location.hostname)?'Ссылка скопирована. Локальный адрес работает только на этом ПК.':'Ссылка скопирована')}
   catch{prompt('Ссылка на комнату',location.href)}
 }
-$('leave').onclick=()=>{history.replaceState(null,'',location.pathname);location.reload()}
 function render(){
   const box=$('messages')
   box.replaceChildren()
@@ -211,71 +415,6 @@ $('composer').onsubmit=e=>{
   if(text)send(ideas?'idea':'chat',{text})
   $('text').value=''
 }
-async function handle(msg){
-  switch(msg.type){
-    case 'error':$('error').textContent=msg.text;break
-    case 'joined':
-      host=msg.role==='host'
-      iceServers=msg.iceServers
-      records=msg.history
-      master=msg.volume
-      history.replaceState(null,'',location.pathname+'#'+msg.id)
-      document.body.classList.add('inside')
-      $('login').hidden=true
-      document.querySelector('aside').hidden=false
-      for(const id of ['leave','controls','empty'])$(id).hidden=false
-      for(const id of ['invite','share','start'])$(id).hidden=!host
-      document.querySelector('h2').textContent=host?'Комната готова':'Ждём показ'
-      document.querySelector('#empty p').textContent=host?'Отправь другу ссылку. Выбери вкладку и включи передачу звука.':'Видео появится здесь, когда ведущий поделится вкладкой.'
-      document.querySelector('#sound span').textContent=host?'Видео у гостя':'Видео'
-      person('me',nick,false)
-      resetPeer()
-      adjust()
-      render()
-      break
-    case 'peer':
-      peer=msg.nick
-      person('friend',peer,msg.mic)
-      await connect()
-      break
-    case 'left':resetPeer();notify('Друг вышел');break
-    case 'signal':await handleSignal(msg.data);break
-    case 'volume':master=msg.value;adjust();break
-    case 'mic':person('friend',peer,msg.on);break
-    case 'chat':case 'idea':
-      records.push(msg)
-      if(records.length>100)records.shift()
-      if(ideas&&msg.type==='chat')notify('Сообщение от '+msg.nick)
-      else render()
-  }
-}
-$('login').onsubmit=e=>{
-  e.preventDefault()
-  nick=$('nick').value.trim()
-  if(!nick)return
-  localStorage.setItem('duetNick',nick)
-  $('enter').disabled=true
-  $('error').textContent=''
-  $('error').style.position='static'
-  $('error').style.marginBottom='0'
-  joinRoom(closeRoom)
-  function closeRoom(e){
-    if(!$('login').hidden){
-      $('enter').disabled=false
-      $('error').textContent||='Не удалось подключиться'
-      return
-    }
-    pc?.close()
-    display?.getTracks().forEach(track=>track.stop())
-    microphone?.stop()
-    $('status').textContent=e.code===4001?'Ведущий вышел':'Связь потеряна'
-    $('controls').hidden=$('invite').hidden=$('composer').hidden=$('start').hidden=true
-    showScreen(false)
-    document.querySelector('h2').textContent=$('status').textContent
-    document.querySelector('#empty p').textContent='Выйди, чтобы создать новую комнату.'
-  }
-}
-
 let idleTimer
 function revealControls(){
   $('stage').classList.remove('idle')
@@ -290,147 +429,3 @@ $('controls').addEventListener('click',event=>{
 video.addEventListener('playing',revealControls)
 
 
-const rtcConfig={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}]}
-let broker,queue=Promise.resolve()
-function dispatch(message){
-  queue=queue.then(()=>handle(message)).catch(()=>{
-    notify('Ошибка медиасвязи. Попробуй войти снова.')
-  })
-}
-function transmit(message){
-  if(['chat','idea'].includes(message.type)){
-    Object.assign(message,{nick,role:host?'host':'guest',time:Date.now()})
-    dispatch(message)
-  }
-  if(socket?.open)socket.send(JSON.parse(JSON.stringify(message)))
-}
-function receiveMessage(message){
-  if(!message||typeof message!=='object')return
-  switch(message.type){
-    case 'chat':case 'idea':
-      if(typeof message.text==='string')dispatch({...message,nick:peer,role:host?'guest':'host',text:message.text.slice(0,1000),time:Date.now()})
-      break
-    case 'signal':case 'mic':dispatch(message);break
-    case 'volume':
-      if(!host&&Number.isFinite(message.value)&&message.value>=0&&message.value<=1)dispatch(message)
-  }
-}
-function joinRoom(closeRoom,attempt=1){
-  const button=$('enter')
-  const errorLabel=$('error')
-  function showError(text){
-    button.disabled=false
-    button.textContent=requested?'Войти в комнату':'Создать комнату'
-    errorLabel.textContent=text
-  }
-  if(typeof RTCPeerConnection!=='function'){
-    showError('WebRTC недоступен. Открой ссылку прямо в Safari и проверь ограничения браузера.')
-    return
-  }
-  if(typeof Peer!=='function'){
-    showError('Модуль связи не загрузился. Обнови страницу.')
-    return
-  }
-  button.textContent=attempt===1?'Подключаемся…':'Повторное подключение…'
-  // Generate the broker ID locally so joining needs only the signaling socket.
-  const bytes=crypto.getRandomValues(new Uint8Array(16))
-  const localId=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')
-  const current=broker=new Peer(localId,{config:rtcConfig,secure:true})
-  let opened=false
-  function fail(text,retry=false){
-    if(current!==broker||$('login').hidden)return
-    clearTimeout(deadline)
-    broker=null
-    socket=null
-    current.destroy()
-    if(retry&&attempt===1){
-      setTimeout(()=>joinRoom(closeRoom,2),800)
-      return
-    }
-    showError(text)
-  }
-  const deadline=setTimeout(()=>{
-    if(opened)fail('Нет прямой связи с ведущим. Попробуй другую сеть (P2P).')
-    else fail('Сервер связи недоступен. Проверь интернет (WebSocket).',true)
-  },22000)
-  function ready(id,role,volume=1,history=[]){
-    clearTimeout(deadline)
-    dispatch({type:'joined',id,role,volume,history,...rtcConfig})
-  }
-  current.on('error',error=>{
-    if(current!==broker)return
-    if($('login').hidden){
-      notify('Проблема соединения ('+error.type+')')
-      return
-    }
-    switch(error.type){
-      case 'peer-unavailable':return fail('Комната закрыта или ссылка устарела')
-      case 'browser-incompatible':return fail('Браузер ограничил WebRTC. Открой ссылку в актуальной версии Safari.')
-      case 'invalid-id':return fail('Проверь, что ссылка скопирована целиком.')
-      case 'webrtc':return fail('Не удалось установить связь с ведущим (WebRTC). Попробуй другую сеть.',true)
-      default:return fail('Не удалось связаться с PeerJS ('+error.type+'). Проверь сеть.',true)
-    }
-  })
-  current.on('disconnected',()=>{
-    if(!current.destroyed)setTimeout(()=>{
-      if(current.disconnected&&!current.destroyed)current.reconnect()
-    },2500)
-  })
-  current.on('open',id=>{
-    if(current!==broker)return
-    opened=true
-    if(requested&&!$('login').hidden)button.textContent='Входим в комнату…'
-    if(!requested){
-      if(!$('login').hidden)ready(id,'host')
-      return
-    }
-    if(socket?.open)return
-    const channel=current.connect(requested,{reliable:true,metadata:{nick}})
-    socket=channel
-    channel.on('close',()=>{
-      if(current!==broker)return
-      if(!$('login').hidden)fail('Комната недоступна')
-      else {current.destroy();closeRoom({code:4001})}
-    })
-    let joined=false
-    channel.on('data',msg=>{
-      if(current!==broker)return
-      if(joined)return receiveMessage(msg)
-      if(msg.type==='full')return fail('Оба места заняты')
-      if(msg.type!=='welcome')return
-      joined=true
-      ready(requested,'guest',msg.volume,msg.history)
-      dispatch({type:'peer',nick:msg.nick,mic:msg.mic})
-    })
-  })
-  current.on('connection',channel=>{
-    if(requested)return channel.close()
-    channel.on('open',()=>{
-      if(socket?.open){
-        channel.send({type:'full'})
-        setTimeout(()=>channel.close(),800)
-        return
-      }
-      socket=channel
-      const name=String(channel.metadata?.nick||'Гость').slice(0,24)
-      channel.send({type:'welcome',nick,mic:!!microphone?.enabled,volume:Number($('volume').value)/100,history:records})
-      dispatch({type:'peer',nick:name,mic:false})
-      channel.on('data',msg=>{if(channel!==socket)return; if(msg.type==='bye')release(); else receiveMessage(msg)})
-      function release(){
-        if(socket!==channel)return
-        socket=null
-        dispatch({type:'left'})
-      }
-      channel.on('close',release)
-      channel.peerConnection.addEventListener('connectionstatechange',()=>{
-        if(['closed','failed'].includes(channel.peerConnection?.connectionState))release()
-      })
-    })
-  })
-}
-
-
-window.addEventListener('pagehide',()=>{
-  if(socket?.open)socket.send({type:'bye'})
-  broker?.destroy()
-})
