@@ -28,35 +28,38 @@ function directory(open){
   $('rooms').classList.toggle('active',open)
   $('new').classList.toggle('active',!open)
 }
-async function loadList(){
+let reloadList
+async function loadList(background=false){
+  clearTimeout(reloadList)
   directory(true)
-  $('list').textContent='Загружаем…'
+  if(background!==true)$('list').textContent='Загружаем…'
   try{
     const {rooms}=await api('list')
-    $('list').textContent=rooms.length?'':'Открытых комнат пока нет'
+    $('list').textContent=rooms.length?'':'Пока нет активных комнат'
     for(const entry of rooms){
       const button=document.createElement('button')
       const seats=document.createElement('small')
       seats.textContent=entry.count+' / '+entry.limit
-      button.append(entry.title,seats)
+      button.append((entry.locked?'🔒 ':'')+entry.title,seats)
       button.disabled=entry.count>=entry.limit
       button.onclick=()=>selectRoom(entry.id)
       $('list').append(button)
     }
   }catch(e){$('list').textContent=e.message}
+  reloadList=setTimeout(()=>{if(!$('directory').hidden&&!session)loadList(true)},6000)
 }
 $('rooms').onclick=$('refresh').onclick=loadList
 $('new').onclick=()=>location.replace(location.pathname+'?create='+Date.now())
 $('nick').value=localStorage.getItem('duetNick')||''
 $('locked').onchange=()=>{
-  if(!requested&&!session)$('intro').textContent=$('locked').checked?'Вход по ссылке и паролю. В списке не видна.':'Комната будет видна всем во вкладке «Комнаты».'
+  if(!requested&&!session)$('intro').textContent=$('locked').checked?'В списке виден замок. Для входа нужен пароль.':'Комната будет видна всем во вкладке «Комнаты».'
   $('passrow').hidden=!$('locked').checked
   $('pass').required=$('locked').checked&&!session
 }
 async function selectRoom(id){
   directory(false)
   requested=id
-  history.replaceState(null,'',location.pathname+'?v=3#'+id)
+  history.replaceState(null,'',location.pathname+'?v=4#'+id)
   $('error').textContent=''
   $('enter').disabled=true
   $('enter').textContent='Войти в комнату'
@@ -80,11 +83,12 @@ async function selectRoom(id){
 if(requested)selectRoom(requested)
 else $('locked').onchange()
 function preferences(){
-  return {title:$('title').value,limit:Number($('limit').value),locked:$('locked').checked,
+  return {listed:true,title:$('title').value,limit:Number($('limit').value),locked:$('locked').checked,
     password:$('locked').checked?$('pass').value:''}
 }
 $('login').onsubmit=async e=>{
   e.preventDefault()
+  unlockAudio()
   nick=$('nick').value.trim()
   if(!nick)return
   $('enter').disabled=true
@@ -95,7 +99,7 @@ $('login').onsubmit=async e=>{
     session=result
     host=!requested
     $('pass').value=''
-    history.replaceState(null,'',location.pathname+'?v=3#'+result.id)
+    history.replaceState(null,'',location.pathname+'?v=4#'+result.id)
     $('lobby').hidden=true
     window.scrollTo(0,0)
     document.body.classList.add('inside')
@@ -165,27 +169,32 @@ function play(el){
   if(el.srcObject)el.play().catch(e=>{if(e.name==='NotAllowedError')$('unlock').hidden=false})
 }
 $('unlock').onclick=()=>{
+  unlockAudio()
+  for(const link of links.values())for(const sink of link.sinks)play(sink)
   $('unlock').hidden=true
   play(video)
-  for(const link of links.values())play(link.audio)
+
 }
 function showScreen(active){
   $('stage').classList.toggle('playing',active)
   $('empty').hidden=active
+  if(!active)relayCanvas.hidden=true
+  if(active&&!host&&!relayCanvas.hidden)return
   if(active)play(video)
 }
 function peerLink(id){
-  const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'},{urls:'stun:stun.l.google.com:19302'}]})
-  const audio=document.createElement('audio')
-  audio.autoplay=true
-  document.body.append(audio)
-  const link={id,pc,audio,slots:[],sending:Promise.resolve()}
+  const link={id,slots:[],sinks:[],sources:[],sending:Promise.resolve()}
   links.set(id,link)
+  if(!window.RTCPeerConnection){enableRelay(link);return link}
+  const pc=link.pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'},{urls:'stun:stun.l.google.com:19302'}]})
+  link.deadline=setTimeout(()=>{
+    if(pc.connectionState!=='connected')enableRelay(link)
+  },13000)
   pc.onconnectionstatechange=()=>{
-    if(pc.connectionState==='failed'){
-      notify('Нет прямой связи. Попробуйте другую сеть.')
-      if(id===room.host)waiting('Видео недоступно в этой сети')
-    }
+    if(pc.connectionState==='failed')enableRelay(link)
+    if(pc.connectionState==='disconnected')setTimeout(()=>{
+      if(pc.connectionState==='disconnected')enableRelay(link)
+    },5000)
   }
   pc.ontrack=({track})=>{
     if(track.kind==='video')track.onunmute=()=>{if(room.sharing)showScreen(true)}
@@ -197,13 +206,15 @@ function waiting(title){
   document.querySelector('h2').textContent=title
 }
 function drop(link){
-  link.pc.close()
-  link.audio.remove()
+  clearTimeout(link.deadline)
+  link.pc?.close()
+  for(const node of link.sources)node.disconnect()
+  for(const sink of link.sinks)sink.srcObject=null
   links.delete(link.id)
 }
 async function attachLink(link){
   const slots=link.slots
-  if(!slots.length)return
+  if(link.relay||!slots.length)return
   await slots[0].sender.replaceTrack(microphone||null)
   if(host){
     await slots[1].sender.replaceTrack(display?.getVideoTracks()[0]||null)
@@ -215,11 +226,23 @@ function attach(){
 }
 function receive(link){
   const [voice,picture,sound]=link.slots
-  link.audio.srcObject=new MediaStream([voice.receiver.track])
-  play(link.audio)
+  if(!ctx){enableRelay(link);return}
+  const analyzer=ctx.createAnalyser()
+  analyzer.fftSize=256
+  const silent=ctx.createGain()
+  silent.gain.value=0
+  analyzer.connect(silent).connect(ctx.destination)
+  routeAudio(link,voice.receiver.track,analyzer)
+  const samples=new Uint8Array(256)
+  const monitor=setInterval(()=>{
+    if(link.relay||!links.has(link.id)){clearInterval(monitor);analyzer.disconnect();return}
+    analyzer.getByteTimeDomainData(samples)
+    if(samples.some(n=>Math.abs(n-128)>4))link.speaking=Date.now()+950
+  },250)
   if(link.id===room.host){
-    video.muted=false
-    video.srcObject=new MediaStream([picture.receiver.track,sound.receiver.track])
+    video.muted=true
+    video.srcObject=new MediaStream([picture.receiver.track])
+    routeAudio(link,sound.receiver.track,filmGain)
     if(room.sharing)showScreen(true)
   }
 }
@@ -253,6 +276,9 @@ async function offer(link){
 async function accept({from,data}){
   const link=links.get(from)
   if(!link)return
+  if(data.backup||Number.isSafeInteger(data.latest))return receiveRelay(link,data)
+  if(data.jpeg&&link.relay){frames=[];jpeg=true;return}
+  if(link.relay)return
   if(data.candidate)return link.pc.addIceCandidate(data.candidate)
   await link.pc.setRemoteDescription(data.description)
   if(data.description.type==='offer'){
@@ -264,13 +290,12 @@ async function accept({from,data}){
   }
 }
 function syncLinks(){
-  if(!window.RTCPeerConnection)return
   const ids=room.members.map(m=>m.id)
   for(const link of links.values())if(!ids.includes(link.id))drop(link)
   for(const [index,id] of ids.entries()){
     if(id===session.me||links.has(id))continue
     const link=peerLink(id)
-    if(index>ids.indexOf(session.me))offer(link).catch(()=>notify('Не удалось начать медиасвязь'))
+    if(!link.relay&&index>ids.indexOf(session.me))offer(link).catch(()=>enableRelay(link))
   }
 }
 async function poll(){
@@ -282,7 +307,7 @@ async function poll(){
     showPeople()
     syncLinks()
     for(const signal of room.signals){
-      try{await accept(signal)}catch{notify('Ошибка подключения видео')}
+      try{await accept(signal)}catch{const link=links.get(signal.from);if(link)enableRelay(link)}
       ack=signal.seq
     }
     if(room.chat.length){
@@ -298,12 +323,13 @@ async function poll(){
         else if(video.srcObject)showScreen(true)
         else waiting('Подключаем видео…')
       }
-      if(!window.RTCPeerConnection)waiting('Браузер ограничил WebRTC')
+
     }
   }catch(e){$('status').textContent='Восстанавливаем связь…'}
   if(session)setTimeout(poll,900)
 }
 function shareState(){
+  refreshCapture()
   send('sharing',{on:!!display,sound:!!display?.getAudioTracks().length})
 }
 async function stopShare(){
@@ -336,12 +362,14 @@ $('start').onclick=$('share').onclick=async()=>{
   }
 }
 $('mic').onclick=async()=>{
+  unlockAudio()
   $('mic').disabled=true
   try{
     if(!microphone||microphone.readyState==='ended'){
       const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})
       microphone=stream.getAudioTracks()[0]
       microphone.onended=updateMic
+      monitorMic()
       await attach()
     }else microphone.enabled=!microphone.enabled
     updateMic()
@@ -353,6 +381,7 @@ function updateMic(){
   $('mic').textContent=on?'Микрофон вкл.':'Микрофон выкл.'
   $('mic').classList.toggle('on',on)
   send('mic',{on})
+  refreshCapture()
 }
 function adjust(){
   const value=Number($('volume').value)
@@ -361,7 +390,7 @@ function adjust(){
     clearTimeout(volumeTimer)
     volumeTimer=setTimeout(()=>send('volume',{value:value/100}),120)
   }
-  else video.volume=master*value/100
+  else if(filmGain)filmGain.gain.value=master*value/100
 }
 $('volume').oninput=adjust
 $('full').onclick=()=>{
@@ -429,3 +458,322 @@ $('controls').addEventListener('click',event=>{
 video.addEventListener('playing',revealControls)
 
 
+
+// The audio context must be unlocked during the tap on Join, especially on iOS.
+let ctx,filmGain,meterNode,voiceSource
+const relayURL=endpoint.replace('/api','/live')
+const relayCanvas=$('relayCanvas')
+const relayView=relayCanvas.getContext('2d')
+function unlockAudio(){
+  if(!ctx){
+    const AudioEngine=window.AudioContext||window.webkitAudioContext
+    if(!AudioEngine)return
+    ctx=new AudioEngine()
+    filmGain=ctx.createGain()
+    filmGain.connect(ctx.destination)
+    ctx.onstatechange=()=>{$('unlock').hidden=ctx.state==='running'}
+  }
+  ctx.resume().catch(()=>{$('unlock').hidden=false})
+}
+function monitorMic(){
+  if(!ctx)return
+  if(voiceSource)voiceSource.disconnect()
+  voiceSource=ctx.createMediaStreamSource(new MediaStream([microphone]))
+  meterNode=ctx.createAnalyser()
+  meterNode.fftSize=512
+  voiceSource.connect(meterNode)
+  const samples=new Uint8Array(512)
+  const current=microphone
+  function measure(){
+    if(current!==microphone||current.readyState==='ended')return
+    meterNode.getByteTimeDomainData(samples)
+    const peak=samples.reduce((n,x)=>Math.max(n,Math.abs(x-128)),0)
+    $('level').value=current.enabled?Math.min(1,peak/35):0
+    $('level').hidden=!current.enabled
+    requestAnimationFrame(measure)
+  }
+  measure()
+}
+function liveStatus(){
+  if(!room||!session)return
+  const lines=[]
+  for(const link of links.values()){
+    const name=room.members.find(m=>m.id===link.id)?.nick
+    if(!name)continue
+    let state=link.pc?.connectionState==='connected'?'напрямую':'подключение…'
+    if(link.relay)state=link.received?'через сервер':'резервный канал'
+    if(link.id===room.host&&room.sharing){
+      if(!link.relay&&!video.videoWidth){
+        link.waitingSince??=Date.now()
+        if(Date.now()-link.waitingSince>12000)enableRelay(link)
+      }else link.waitingSince=null
+      const width=link.relay?link.width:video.videoWidth
+      state+=width?' · '+width+' px':' · ждём видео'
+    }
+    if(!room.sharing)link.waitingSince=null
+    if(link.speaking>Date.now())state+=' · голос'
+    lines.push(name+' — '+state)
+  }
+  $('connection').textContent=lines.join('  /  ')
+  $('connection').hidden=!lines.length
+  $('backup').hidden=!lines.length||[...links.values()].every(l=>l.relay)
+}
+setInterval(liveStatus,800)
+$('backup').onclick=()=>{
+  unlockAudio()
+  for(const link of links.values())enableRelay(link)
+}
+function routeAudio(link,track,destination){
+  const stream=new MediaStream([track])
+  const sink=new Audio()
+  sink.muted=destination===filmGain
+  sink.srcObject=stream
+  play(sink)
+  link.sinks.push(sink)
+  const node=ctx.createMediaStreamSource(stream)
+  node.connect(destination)
+  link.sources.push(node)
+}
+const relayLinks=()=>[...links.values()].filter(l=>l.relay)
+let relayKey,rawKey
+let sequence=0,activeStream=false,inFlight=0,uploadTimer
+async function enableRelay(link){
+  if(link.relay||links.get(link.id)!==link)return
+  link.relay=true
+  clearTimeout(link.deadline)
+  link.pc?.close()
+  for(const node of link.sources)node.disconnect()
+  for(const sink of link.sinks)sink.srcObject=null
+  if(link.id===room.host){
+    video.srcObject=null
+    waiting(room.sharing?'Подключаем видео…':'Ждём показ')
+  }
+  if(!relayKey){
+    rawKey=crypto.getRandomValues(new Uint8Array(32))
+    relayKey=crypto.subtle.importKey('raw',rawKey,'AES-GCM',false,['encrypt'])
+  }
+  const data={backup:Array.from(rawKey),start:sequence}
+  await send('signal',{to:link.id,data})
+  if(!uploadTimer)uploadTimer=setInterval(uploadMedia,1000)
+  liveStatus()
+}
+async function receiveRelay(link,data){
+  if(!link.relay)await enableRelay(link)
+  if(data.backup&&!link.key){
+    link.key=await crypto.subtle.importKey('raw',new Uint8Array(data.backup),'AES-GCM',false,['decrypt'])
+    link.next=data.start
+    readMedia(link)
+  }
+  if(Number.isSafeInteger(data.latest)){
+    link.latest=Math.max(link.latest??-1,data.latest)
+    if(link.next<link.latest-3)link.next=link.latest-1
+  }
+}
+function mediaRequest(fields,bytes){
+  const header=JSON.stringify({...session,...fields})+'\n'
+  return fetch(relayURL,{method:'POST',body:new Blob([header,bytes||''],{type:'text/plain'}),signal:AbortSignal.timeout(7000)})
+}
+function tap(track){
+  const input=ctx.createMediaStreamSource(new MediaStream([track]))
+  const processor=ctx.createScriptProcessor(4096,1,1)
+  const samples=[]
+  processor.onaudioprocess=e=>{
+    if(!track.enabled)return
+    const data=e.inputBuffer.getChannelData(0)
+    const step=ctx.sampleRate/24000
+    for(let i=0;i<data.length;i+=step)samples.push(Math.max(-32767,Math.min(32767,data[Math.floor(i)]*32767)))
+    if(samples.length>36000)samples.splice(0,samples.length-36000)
+  }
+  input.connect(processor)
+  processor.connect(ctx.destination)
+  return {track,take:()=>new Int16Array(samples.splice(0)),stop(){
+    input.disconnect()
+    processor.disconnect()
+    processor.onaudioprocess=null
+  }}
+}
+let speech,film,encoder,frameTimer,frames=[],lastKey=true,jpeg=false,frameTime=0
+function refreshCapture(){
+  const needed=relayLinks().length>0
+  const speechTrack=ctx&&needed&&microphone?.enabled&&microphone.readyState==='live'?microphone:null
+  const audioTrack=ctx&&needed?display?.getAudioTracks()[0]:null
+  if(speech?.track!==speechTrack){
+    speech?.stop()
+    speech=speechTrack?tap(speechTrack):null
+  }
+  if(film?.track!==audioTrack){
+    film?.stop()
+    film=audioTrack?tap(audioTrack):null
+  }
+  if(needed&&display&&!frameTimer)startFrames()
+  if((!needed||!display)&&frameTimer){
+    clearInterval(frameTimer)
+    frameTimer=null
+    if(encoder?.state==='configured')encoder.close()
+    encoder=null
+    frames=[]
+  }
+}
+function startFrames(){
+  const canvas=document.createElement('canvas')
+  canvas.width=854
+  canvas.height=480
+  const painter=canvas.getContext('2d',{alpha:false})
+  frames=[]
+  lastKey=true
+  if(!window.VideoEncoder)jpeg=true
+  if(!jpeg){
+    try{
+      encoder=new VideoEncoder({output:chunk=>{
+        const bytes=new Uint8Array(chunk.byteLength)
+        chunk.copyTo(bytes)
+        if(!jpeg)frames.push(bytes)
+      },error:()=>{jpeg=true}})
+      encoder.configure({codec:'avc1.42E01F',width:854,height:480,framerate:12,
+        bitrate:570000,latencyMode:'realtime',avc:{format:'annexb'}})
+    }catch{jpeg=true}
+  }
+  frameTimer=setInterval(()=>{
+    if(!display||!video.videoWidth||frames.length>=12)return
+    const scale=Math.min(canvas.width/video.videoWidth,canvas.height/video.videoHeight)
+    const w=video.videoWidth*scale,h=video.videoHeight*scale
+    painter.fillRect(0,0,854,480)
+    painter.drawImage(video,(854-w)/2,(480-h)/2,w,h)
+    if(jpeg){
+      if(frames.length<4)canvas.toBlob(async blob=>{
+        if(blob&&display)frames.push(new Uint8Array(await blob.arrayBuffer()))
+      },'image/jpeg',.48)
+      return
+    }
+    if(encoder?.state!=='configured'||encoder.encodeQueueSize>3)return
+    const frame=new VideoFrame(canvas,{timestamp:frameTime+=83333})
+    encoder.encode(frame,{keyFrame:lastKey})
+    lastKey=false
+    frame.close()
+  },83)
+}
+async function uploadMedia(){
+  refreshCapture()
+  if(!relayLinks().length){clearInterval(uploadTimer);uploadTimer=null}
+  if(!session||!relayLinks().length||(!display&&!speech)){
+    activeStream=false
+    return
+  }
+  if(!activeStream){activeStream=true;return}
+  if(inFlight>=3)return
+  inFlight++
+  const seq=sequence++
+  try{
+    if(encoder?.state==='configured')await encoder.flush()
+    lastKey=true
+    const images=frames.splice(0)
+    const mic=speech?.take()||new Int16Array()
+    const audio=film?.take()||new Int16Array()
+    let size=mic.byteLength+audio.byteLength
+    while(images.length&&size+images.reduce((n,b)=>n+b.length,0)>445000)images.pop()
+    const metadata={mic:mic.length,audio:audio.length,jpeg,frames:images.map(f=>f.length)}
+    const plain=await new Blob([JSON.stringify(metadata)+'\n',mic,audio,...images]).arrayBuffer()
+    const iv=crypto.getRandomValues(new Uint8Array(12))
+    const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},await relayKey,plain)
+    const reply=await mediaRequest({seq},new Blob([iv,encrypted]))
+    if(!(await reply.json()).ok)throw Error('upload')
+    if(seq%4===0||seq===1){
+      for(const link of relayLinks())send('signal',{to:link.id,data:{latest:seq}})
+    }
+  }catch{lastKey=true;notify('Задержка резервного канала')}
+  finally{inFlight--}
+}
+async function readMedia(link){
+  if(!session||links.get(link.id)!==link)return
+  const member=room.members.find(m=>m.id===link.id)
+  if(!member?.mic&&!(room.host===link.id&&room.sharing)){
+    setTimeout(()=>readMedia(link),650)
+    return
+  }
+  let wait=250
+  try{
+    const seq=link.next
+    const res=await mediaRequest({seq,from:link.id})
+    if(res.status===200&&res.headers.has('X-Sequence')){
+      const actual=Number(res.headers.get('X-Sequence'))
+      if(actual>=link.next){
+        const bytes=new Uint8Array(await res.arrayBuffer())
+        const decoded=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},link.key,bytes.slice(12))
+        if(links.get(link.id)!==link)return
+        link.next=actual+1
+        link.received=true
+        present(link,new Uint8Array(decoded))
+        wait=link.next<=link.latest?0:Math.max(0,850-(performance.now()-(link.lastRead||0)))
+        link.lastRead=performance.now()
+      }else wait=450
+    }else{
+      if(link.latest>link.next)link.next++
+      wait=link.received?320:600
+    }
+  }catch{wait=650}
+  setTimeout(()=>readMedia(link),wait)
+}
+function playSamples(bytes,start,destination){
+  if(!ctx||!bytes.length)return
+  const samples=new Int16Array(bytes.buffer)
+  const buffer=ctx.createBuffer(1,samples.length,24000)
+  const floats=buffer.getChannelData(0)
+  for(let i=0;i<samples.length;i++)floats[i]=samples[i]/32768
+  const source=ctx.createBufferSource()
+  source.buffer=buffer
+  source.connect(destination)
+  source.start(start)
+}
+function present(link,bytes){
+  const end=bytes.indexOf(10)
+  const meta=JSON.parse(new TextDecoder().decode(bytes.slice(0,end)))
+  let offset=end+1
+  const take=n=>{
+    const data=bytes.slice(offset,offset+n)
+    offset+=n
+    return data
+  }
+  const mic=take(meta.mic*2)
+  const film=take(meta.audio*2)
+  const now=ctx?.currentTime??performance.now()/1000
+  let start=link.playAt||0
+  if(start<now||start>now+3)start=now+.45
+  const duration=(meta.audio||meta.mic||24000)/24000
+  link.playAt=start+duration
+  if(mic.length&&room.members.find(m=>m.id===link.id)?.mic){
+    playSamples(mic,start,ctx?.destination)
+    if(new Int16Array(mic.buffer).some(n=>Math.abs(n)>700))link.speaking=Date.now()+1400
+  }
+  if(link.id!==room.host||!room.sharing)return
+  playSamples(film,start,filmGain)
+  const draw=(frame,index)=>{
+    const delay=Math.max(0,(start-now+duration*index/meta.frames.length)*1000)
+    setTimeout(()=>{
+      if(room.sharing&&links.get(link.id)===link){
+        relayView.drawImage(frame,0,0,854,480)
+        link.width=854
+        if(relayCanvas.hidden)revealControls()
+        relayCanvas.hidden=false
+        showScreen(true)
+      }
+      frame.close()
+    },delay)
+  }
+  if(!meta.frames.length)return
+  if(meta.jpeg){
+    meta.frames.forEach((n,i)=>createImageBitmap(new Blob([take(n)],{type:'image/jpeg'})).then(f=>draw(f,i)).catch(()=>{}))
+    return
+  }
+  if(!window.VideoDecoder){
+    if(!link.jpegRequested)send('signal',{to:link.id,data:{jpeg:true}})
+    link.jpegRequested=true
+    return
+  }
+  const decoder=new VideoDecoder({output:frame=>draw(frame,frame.timestamp),error:()=>{
+    if(!link.jpegRequested)send('signal',{to:link.id,data:{jpeg:true}})
+    link.jpegRequested=true
+  }})
+  decoder.configure({codec:'avc1.42E01F',optimizeForLatency:true})
+  meta.frames.forEach((n,i)=>decoder.decode(new EncodedVideoChunk({type:i?'delta':'key',timestamp:i,data:take(n)})))
+  decoder.flush().then(()=>decoder.close()).catch(()=>{})
+}

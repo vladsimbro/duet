@@ -120,3 +120,12 @@ select{font:inherit;background:#262436;border:1px solid #ffffff25;border-radius:
 #intro{font-size:14px}
 #lobby{scrollbar-width:thin}
 @media(max-width:500px){#volume{width:62px}#sound{gap:4px}#controls{gap:4px}#options .opts label{font-size:13px}}
+#relayCanvas{z-index:1;object-fit:contain;object-position:center;background:black;image-rendering:auto}
+#controls{z-index:4}
+#unlock{z-index:6;background:#ff99b1;color:#220e22}
+#network{display:flex;align-items:center;gap:6px;padding:0 12px;max-height:80px;overflow:auto;flex-shrink:0}
+#connection{font-size:13px;color:#ddd5fb;flex:1;padding:12px 0;overflow-wrap:anywhere}
+#backup{font-size:12px;padding:6px}
+#level{width:50px;accent-color:#73e8b7}
+#people{padding:10px 16px}
+#notice{z-index:5}
