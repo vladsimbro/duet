@@ -2,7 +2,7 @@ const uuid=()=>crypto.randomUUID()
 const clean=(s,n)=>typeof s==='string'?s.trim().slice(0,n):''
 const ttl=90000
 const headers={'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'}
-const reply=value=>Response.json(value,{headers})
+const reply=value=>Response.json(value.player?{...value,now:Date.now()}:value,{headers})
 async function hash(password,salt){
   const enc=new TextEncoder()
   const key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits'])
@@ -16,6 +16,83 @@ function active(r,now){
   r.members=r.members.filter(m=>m.seen+ttl>now)
   r.signals=r.signals.filter(s=>s.time+45000>now&&r.members.some(m=>m.id===s.from))
   return r
+}
+function emptyPlayer(){
+  return {generation:0,revision:0,url:'',duration:0,position:0,at:0,rate:1,state:'idle',author:'',commandId:''}
+}
+// Share only plain HTTPS links. The Worker never fetches the source.
+function movieURL(value){
+  if(typeof value!=='string'||value.length>2048||!/^https:\/\//i.test(value)||/[\s\\?#]/.test(value))return
+  let url
+  try{url=new URL(value)}catch{return}
+  const name=url.hostname
+  if(url.username||url.password||url.href.length>2048||!name.includes('.')||
+    !name.split('.').every(label=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)))return
+  if(/\.(?:\d+|localhost|local|internal|lan|home|arpa)$/i.test(name))return
+  return url.href
+}
+function sameRevision(p,b){
+  return b.generation===p.generation&&b.revision===p.revision
+}
+// Compute inside every CAS attempt. Only the winning UPDATE commits a revision.
+function changePlayer(r,me,b,now){
+  const p=r.player??emptyPlayer()
+  const {action,commandId,position}=b
+  if(typeof commandId!=='string'||!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(commandId))
+    return {error:'Неверный номер команды'}
+  if(!['PLAY','PAUSE','LOAD','CLEAR','SEEK','END'].includes(action))return {error:'Неизвестная команда плеера'}
+  if(me.id!==r.host&&action!=='PLAY'&&action!=='PAUSE')return {error:'Только для ведущего'}
+  // Never replay an old PLAY as the current state after a later PAUSE.
+  const receipt=r.receipts?.find(c=>c.commandId===commandId&&c.author===me.id)
+  if(receipt)return {player:p,duplicate:true,receipt:{...p,...receipt}}
+  if(!sameRevision(p,b))return {player:p,conflict:true}
+  if(r.sharing)return {error:'Сначала останови показ вкладки'}
+  if(!p.url&&action!=='LOAD')return {error:'Сначала выбери фильм'}
+  const next={...p,revision:p.revision+1,at:now,author:me.id,commandId}
+  if(action==='LOAD'||action==='CLEAR'){
+    const url=action==='LOAD'?movieURL(b.url):''
+    if(action==='LOAD'&&!url)return {error:'Нужна открытая HTTPS-ссылка на видео без пароля и параметров'}
+    if(url&&(!Number.isFinite(b.duration)||b.duration<=0||b.duration>Number.MAX_SAFE_INTEGER/1000))
+      return {error:'Не удалось определить длительность видео'}
+    Object.assign(next,{generation:p.generation+1,url,duration:url?b.duration:0,position:0,state:url?'paused':'idle'})
+    r.receipts=[]
+  }else if(action==='PLAY'){
+    if(p.state==='playing')return {player:p}
+    if(p.state==='ended'||p.position>=p.duration)next.position=0
+    next.state='playing'
+    next.at+=Number.isFinite(b.lead)?Math.round(Math.min(1500,Math.max(0,b.lead))):120
+  }else if(action==='END'){
+    if(p.state!=='playing')return {player:p}
+    next.position=p.duration
+    next.state='ended'
+  }else{
+    if(!Number.isFinite(position)||position<0||position>p.duration)return {error:'Неверная позиция видео'}
+    if(action==='SEEK'){
+      next.position=position
+      if(p.state==='ended'&&position<p.duration)next.state='paused'
+    }else{
+      if(p.state!=='playing')return {player:p}
+      // Respect the frame the viewer saw, but a stalled client cannot rewind the room.
+      const current=Math.min(p.duration,p.position+Math.max(0,now-p.at)*p.rate/1000)
+      next.position=position>=p.position&&position>=current-1.5&&position<=current+0.15?position:current
+      next.state='paused'
+    }
+  }
+  r.player=next
+  // Keep bounded acknowledgements for this generation without copying the URL.
+  const {url,duration,...saved}=next
+  r.receipts=[...(r.receipts??[]).slice(-31),saved]
+  return {player:next}
+}
+function recordPlayback(me,p,report,now){
+  if(!p.url||!report||!sameRevision(p,report))return false
+  const {status,position,generation,revision}=report
+  if(!['ready','loading','blocked','error','waiting'].includes(status)||
+    !Number.isFinite(position)||position<0||position>p.duration)return false
+  const prev=me.playback
+  if(prev&&sameRevision(p,prev)&&prev.status===status&&now-prev.at<5000)return false
+  me.playback={generation,revision,status,position,at:now}
+  return true
 }
 async function request(db,b){
   const now=Date.now()
@@ -63,11 +140,22 @@ async function request(db,b){
     }else{
       if(!me)return reply({ended:true,error:'Сеанс завершён'})
       const owner=me.id===r.host
-      if(op==='poll'){
-        result={...summary(r),host:r.host,members:r.members.map(({id,nick,mic})=>({id,nick,mic})),
+      if(op==='snapshot')return reply({player:r.player??emptyPlayer()})
+      if(op==='player'){
+        const previous=r.player
+        result=changePlayer(r,me,b,Date.now())
+        if(r.player===previous)return reply(result)
+      }else if(op==='poll'){
+        const player=r.player??emptyPlayer()
+        const changed=recordPlayback(me,player,b.playback,now)
+        const members=r.members.map(({id,nick,mic,playback})=>{
+          const current=playback&&sameRevision(player,playback)&&now-playback.at<15000
+          return {id,nick,mic,playback:current?playback:null}
+        })
+        result={...summary(r),host:r.host,members,player,
           chat:r.chat.filter(c=>c.seq>b.after),signals:r.signals.filter(s=>s.to===me.id&&s.seq>b.ack),
           sharing:r.sharing,sound:r.sound,volume:r.volume}
-        if(now-me.seen<15000&&!r.signals.some(s=>s.to===me.id&&s.seq<=b.ack))return reply(result)
+        if(!changed&&now-me.seen<15000&&!r.signals.some(s=>s.to===me.id&&s.seq<=b.ack))return reply(result)
         r.signals=r.signals.filter(s=>s.to!==me.id||s.seq>b.ack)
       }else if(op==='leave'){
         if(owner){
@@ -94,7 +182,10 @@ async function request(db,b){
         if(!b.locked)r.secret=''
         else if(password)r.secret=digest??=await hash(password,id)
       }else if(op==='volume'&&Number.isFinite(b.value))r.volume=Math.max(0,Math.min(1,b.value))
-      else if(op==='sharing'){r.sharing=!!b.on;r.sound=!!b.sound}
+      else if(op==='sharing'){
+        if(b.on&&r.player?.url)return error('Сначала закрой общий плеер')
+        r.sharing=!!b.on;r.sound=!!b.sound
+      }
       else return error('Неизвестная команда')
       me.seen=now
     }

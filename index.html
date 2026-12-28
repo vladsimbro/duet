@@ -1,8 +1,9 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Duet · Совместный просмотр</title><link rel="stylesheet" href="style.css?v=4">
-<script defer src="night.js"></script><script defer src="app.js?v=4"></script></head>
+<meta name="referrer" content="no-referrer"><meta name="theme-color" content="#0e0d16">
+<title>Duet · Совместный просмотр</title><link rel="stylesheet" href="style.css?v=5">
+<script defer src="night.js?v=5"></script><script defer src="app.js?v=5"></script><script defer src="player.js?v=5"></script></head>
 <body>
 <header><strong><svg viewBox="0 0 42 36" width="42" height="36" fill="currentColor"><path d="M3 7Q3 1 9 5L25 15Q30 18 25 21L9 31Q3 35 3 29Z"/><path d="M20 5L37 15Q42 18 37 21L20 31" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>duet</strong>
 <div id="status">Совместный просмотр</div>
@@ -25,11 +26,28 @@
 <label id="passrow" hidden>Пароль комнаты<input id="pass" type="password" maxlength="100" autocomplete="off"></label></div><button class="primary" id="enter">Создать комнату</button>
 <p id="error" role="alert"></p>
 </form></div>
-<div id="empty" hidden><h2></h2><p></p><button class="primary" id="start">Поделиться вкладкой</button></div>
+<div id="empty" hidden><h2></h2><p></p>
+<button id="openSource" class="primary" hidden>Общий плеер</button>
+<button id="start">Показ вкладки</button>
+<p id="tabHint" hidden>Показом вкладки управляет только ведущий.</p></div>
+<h1 id="roomTitle" class="srOnly" hidden></h1>
+<video id="film" playsinline preload="auto" disablepictureinpicture hidden></video>
+<div id="movieBar" hidden>
+  <div id="movieInfo"><span id="movieStatus" role="status"></span>
+    <button id="changeFilm" hidden>Сменить видео</button></div>
+  <div id="timeline"><span id="elapsed">0:00</span>
+    <input id="seek" type="range" min="0" step="1" value="0" aria-label="Перемотка для всей комнаты">
+    <span id="duration"></span></div>
+</div>
+<button id="rejoin" class="primary" hidden>Вернуться к группе</button>
+<button id="recoverScreen" class="primary" hidden>Возобновить показ у меня</button>
 <button id="unlock" hidden>Включить звук и видео</button>
 <div id="controls" hidden>
-<meter hidden id="level" max="1" aria-label="Уровень микрофона"></meter><button id="mic">Микрофон выкл.</button>
+<button id="toggleFilm" class="primary" hidden></button>
+<meter hidden id="level" max="1" aria-label="Уровень микрофона"></meter><button id="mic" aria-pressed="false">Микрофон выкл.</button>
 <button id="share">Показать вкладку</button>
+<button id="askPause" hidden>Попросить паузу</button>
+<button id="muteFilm" hidden aria-pressed="false">Звук у меня</button>
 <label id="sound"><span>Видео</span><input id="volume" type="range" value="100" aria-label="Громкость видео"><output>100%</output></label>
 <button id="full" title="На весь экран" aria-label="На весь экран">⛶</button>
 </div>
@@ -41,5 +59,17 @@
 <div id="messages"></div>
 <form id="composer"><input id="text" placeholder="Сообщение…" maxlength="1000" required aria-label="Сообщение"><button class="primary" aria-label="Отправить">↑</button></form>
 </aside>
-</main><dialog id="config"><form id="edit"><h2>Настройки</h2><div id="editFields"></div><p id="issue" role="alert"></p><div class="row"><button id="cancel" type="button">Отмена</button><button class="primary">Сохранить</button></div></form></dialog>
+</main><dialog id="config" aria-labelledby="configTitle"><form id="edit"><h2 id="configTitle">Настройки</h2><div id="editFields"></div><p id="issue" role="alert"></p><div class="row"><button id="cancel" type="button">Отмена</button><button class="primary">Сохранить</button></div></form></dialog>
+<dialog id="source" aria-labelledby="sourceTitle"><form id="sourceForm">
+  <h2 id="sourceTitle">Общий плеер</h2>
+  <p id="sourceHelp">Все смогут ставить на паузу и продолжать. Перематывает ведущий.</p>
+  <label for="filmUrl">Прямая ссылка на видео</label>
+  <input type="url" required id="filmUrl" name="movie" autocomplete="off" spellcheck="false" maxlength="2048" placeholder="https://example.org/film.mp4" aria-describedby="sourceNote">
+  <button type="button" id="demoFilm">Подставить тестовый ролик</button>
+  <p id="sourceNote">Вставь ссылку на открытый HTTPS-файл без ключей и параметров. Его адрес получат все в комнате. Для страницы с фильмом выбери показ вкладки.</p>
+  <p id="sourceError" role="alert"></p>
+  <button type="button" id="fallbackTab" hidden>Показать вкладку · управляет ведущий</button>
+  <div class="row"><button type="button" id="cancelSource">Отмена</button><button class="primary" id="loadFilm">Открыть для всех</button></div>
+  <button type="button" id="clearFilm" hidden>Закрыть видео у всех</button>
+</form></dialog>
 </body></html>

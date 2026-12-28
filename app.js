@@ -6,7 +6,8 @@ let session,room,host,nick,microphone,display,ideas=false,master=1,noticeTimer
 let records=[],ack=0,after=0,volumeTimer
 let requested=location.hash.slice(1)
 async function api(op,fields={}){
-  const res=await fetch(endpoint,{method:'POST',body:JSON.stringify({...session,...fields,op}),cache:'no-store'})
+  const res=await fetch(endpoint,{method:'POST',body:JSON.stringify({...session,...fields,op}),cache:'no-store',
+    signal:AbortSignal.timeout(op==='player'||op==='snapshot'?4000:10000)})
   if(!res.ok)throw Error('Сервер недоступен ('+res.status+')')
   const result=await res.json()
   if(result.ended&&session)exitRoom(false)
@@ -59,7 +60,7 @@ $('locked').onchange=()=>{
 async function selectRoom(id){
   directory(false)
   requested=id
-  history.replaceState(null,'',location.pathname+'?v=4#'+id)
+  history.replaceState(null,'',location.pathname+'?v=5#'+id)
   $('error').textContent=''
   $('enter').disabled=true
   $('enter').textContent='Войти в комнату'
@@ -99,15 +100,17 @@ $('login').onsubmit=async e=>{
     session=result
     host=!requested
     $('pass').value=''
-    history.replaceState(null,'',location.pathname+'?v=4#'+result.id)
+    history.replaceState(null,'',location.pathname+'?v=5#'+result.id)
     $('lobby').hidden=true
     window.scrollTo(0,0)
     document.body.classList.add('inside')
     document.querySelector('aside').hidden=false
     for(const id of ['leave','controls','empty','invite'])$(id).hidden=false
-    for(const id of ['settings','share','start'])$(id).hidden=!host
+    for(const id of ['settings','start','tabHint'])$(id).hidden=!host
+    $('share').hidden=true
+    $('roomTitle').hidden=false
     document.querySelector('h2').textContent=host?'Комната готова':'Ждём показ'
-    document.querySelector('#empty p').textContent=host?'Отправь ссылку друзьям. Выбери вкладку и включи передачу звука.':'Видео появится здесь, когда ведущий поделится вкладкой.'
+    document.querySelector('#empty p').textContent=host?'В общем плеере каждый может остановить и продолжить фильм.':'Ведущий выберет общее видео или покажет вкладку.'
     document.querySelector('#sound span').textContent=host?'У зрителей':'Видео'
     $('status').textContent='Подключение…'
     $('settings').disabled=true
@@ -153,6 +156,7 @@ window.addEventListener('pagehide',()=>{
   if(session)navigator.sendBeacon(endpoint,JSON.stringify({...session,op:'leave'}))
 })
 function showPeople(){
+  $('roomTitle').textContent=room.title
   $('status').textContent=room.title+' · '+room.count+'/'+room.limit+(room.locked?' · По паролю':'')
   $('people').replaceChildren()
   for(const person of room.members){
@@ -161,6 +165,7 @@ function showPeople(){
     avatar.textContent=person.nick[0].toUpperCase()
     const label=document.createElement('small')
     label.textContent=(person.id===room.host?'Ведущий · ':'')+(person.mic?'Микр. вкл.':'Микр. выкл.')
+    if(shared.active)label.append(document.createElement('br'),shared.memberStatus(person))
     row.append(avatar,person.nick+(person.id===session.me?' (ты)':''),label)
     $('people').append(row)
   }
@@ -176,8 +181,12 @@ $('unlock').onclick=()=>{
 
 }
 function showScreen(active){
+  if(shared.active)return
   $('stage').classList.toggle('playing',active)
   $('empty').hidden=active
+  $('share').hidden=!host||!active
+  $('askPause').hidden=host||!active
+  if(!active)$('recoverScreen').hidden=true
   if(!active)relayCanvas.hidden=true
   if(active&&!host&&!relayCanvas.hidden)return
   if(active)play(video)
@@ -187,6 +196,7 @@ function peerLink(id){
   links.set(id,link)
   if(!window.RTCPeerConnection){enableRelay(link);return link}
   const pc=link.pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'},{urls:'stun:stun.l.google.com:19302'}]})
+  pc.ondatachannel=event=>shared.connect(link,event.channel)
   link.deadline=setTimeout(()=>{
     if(pc.connectionState!=='connected')enableRelay(link)
   },13000)
@@ -266,6 +276,7 @@ async function describe(link,description){
   pc.onicecandidate=e=>{if(e.candidate)post({candidate:e.candidate.toJSON()})}
 }
 async function offer(link){
+  if(room.player&&link.pc.createDataChannel)shared.connect(link,link.pc.createDataChannel('duet-player'))
   for(const kind of host?['audio','video','audio']:['audio']){
     link.slots.push(link.pc.addTransceiver(kind,{direction:'sendrecv'}))
   }
@@ -301,8 +312,10 @@ function syncLinks(){
 async function poll(){
   try{
     const previous=room
-    room=await api('poll',{after,ack})
+    const sent=performance.now()
+    room=await api('poll',{after,ack,playback:shared.report()})
     if(!session)return
+    shared.receive(room,sent)
     $('settings').disabled=false
     showPeople()
     syncLinks()
@@ -318,15 +331,15 @@ async function poll(){
     if(!host){
       master=room.volume
       adjust()
-      if(previous?.sharing!==room.sharing){
+      if(!shared.active&&previous?.sharing!==room.sharing){
         if(!room.sharing)waiting('Ждём показ')
         else if(video.srcObject)showScreen(true)
         else waiting('Подключаем видео…')
       }
 
     }
-  }catch(e){$('status').textContent='Восстанавливаем связь…'}
-  if(session)setTimeout(poll,900)
+  }catch(e){$('status').textContent='Восстанавливаем связь…';shared.disconnected()}
+  if(session)setTimeout(poll,shared.slow?400:900)
 }
 function shareState(){
   refreshCapture()
@@ -342,8 +355,11 @@ async function stopShare(){
   await attach()
 }
 $('start').onclick=$('share').onclick=async()=>{
+  if(shared.active||shared.busy)return
   if(display)return stopShare()
   if(!navigator.mediaDevices?.getDisplayMedia)return notify('Для показа вкладки открой комнату на ПК в Chrome.')
+  $('start').disabled=true
+  $('openSource').disabled=true
   try{
     display=await navigator.mediaDevices.getDisplayMedia({
       video:{displaySurface:'browser',frameRate:30},audio:true,
@@ -359,7 +375,13 @@ $('start').onclick=$('share').onclick=async()=>{
     if(!display.getAudioTracks().length)notify('Нет звука. Выбери вкладку и включи передачу её аудио.')
   }catch(e){
     if(e.name!=='NotAllowedError')notify('Не удалось показать вкладку. Проверь разрешения Chrome.')
-  }
+  }finally{$('start').disabled=$('openSource').disabled=false}
+}
+$('askPause').onclick=async()=>{
+  if(!room.sharing)return
+  $('askPause').disabled=true
+  if(await send('chat',{text:'Поставь, пожалуйста, показ на паузу.'}))notify('Просьба отправлена в чат')
+  setTimeout(()=>$('askPause').disabled=false,3000)
 }
 $('mic').onclick=async()=>{
   unlockAudio()
@@ -380,12 +402,14 @@ function updateMic(){
   const on=microphone.enabled&&microphone.readyState==='live'
   $('mic').textContent=on?'Микрофон вкл.':'Микрофон выкл.'
   $('mic').classList.toggle('on',on)
+  $('mic').setAttribute('aria-pressed',String(on))
   send('mic',{on})
   refreshCapture()
 }
 function adjust(){
   const value=Number($('volume').value)
   document.querySelector('output').value=value+'%'
+  if(shared.active){shared.volume(value);return}
   if(host){
     clearTimeout(volumeTimer)
     volumeTimer=setTimeout(()=>send('volume',{value:value/100}),120)
@@ -396,6 +420,10 @@ $('volume').oninput=adjust
 $('full').onclick=()=>{
   if(document.fullscreenElement)return document.exitFullscreen()
   if($('stage').requestFullscreen)return $('stage').requestFullscreen()
+  if(shared.active){
+    $('stage').classList.toggle('expanded')
+    return
+  }
   if(video.webkitEnterFullscreen&&video.videoWidth)return video.webkitEnterFullscreen()
   notify('Полный экран недоступен')
 }
@@ -497,6 +525,7 @@ function monitorMic(){
 function liveStatus(){
   if(!room||!session)return
   const lines=[]
+  $('recoverScreen').hidden=true
   for(const link of links.values()){
     const name=room.members.find(m=>m.id===link.id)?.nick
     if(!name)continue
@@ -509,6 +538,13 @@ function liveStatus(){
       }else link.waitingSince=null
       const width=link.relay?link.width:video.videoWidth
       state+=width?' · '+width+' px':' · ждём видео'
+      state+=' · показом управляет ведущий'
+      if(!link.relay&&video.srcObject&&video.paused){
+        state+=' · плеер на паузе'
+        $('recoverScreen').hidden=false
+      }else if(width&&link.lastFrame&&performance.now()-link.lastFrame>3000&&!document.hidden){
+        state+=' · нет новых кадров'
+      }
     }
     if(!room.sharing)link.waitingSince=null
     if(link.speaking>Date.now())state+=' · голос'
@@ -519,6 +555,18 @@ function liveStatus(){
   $('backup').hidden=!lines.length||[...links.values()].every(l=>l.relay)
 }
 setInterval(liveStatus,800)
+$('recoverScreen').onclick=()=>{
+  unlockAudio()
+  play(video)
+}
+video.addEventListener('pause',liveStatus)
+video.addEventListener('playing',liveStatus)
+function recordScreenFrame(){
+  const link=links.get(room?.host)
+  if(link&&!link.relay)link.lastFrame=performance.now()
+  video.requestVideoFrameCallback(recordScreenFrame)
+}
+if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(recordScreenFrame)
 $('backup').onclick=()=>{
   unlockAudio()
   for(const link of links.values())enableRelay(link)
@@ -752,6 +800,7 @@ function present(link,bytes){
       if(room.sharing&&links.get(link.id)===link){
         relayView.drawImage(frame,0,0,854,480)
         link.width=854
+        link.lastFrame=performance.now()
         if(relayCanvas.hidden)revealControls()
         relayCanvas.hidden=false
         showScreen(true)
