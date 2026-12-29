@@ -7,7 +7,8 @@ const embedded=(()=>{
   const instructions='У каждого свой пуск, пауза и звук.'
   const valid=id=>typeof id==='string'&&/^\d{1,12}$/.test(id)
   const direct=l=>l?.control?.readyState==='open'
-  const allowed=()=>!!session&&!!room?.player&&!shared.active&&!room.sharing&&!display
+  // The host owns the live stream. Its last poll may predate stopShare().
+  const allowed=()=>!!session&&!!room?.player&&!shared.active&&!display&&(host||!room.sharing)
   function mount(){
     const frame=document.createElement('iframe')
     frame.id='embedFrame'

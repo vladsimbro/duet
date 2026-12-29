@@ -2,6 +2,35 @@ const $=id=>document.getElementById(id)
 const video=$('screen')
 const endpoint='https://duet-rooms-7qp9.juicycivet4.chatgpt.site/api'
 const links=new Map()
+// On iOS the keyboard can shift the visual viewport without resizing the page.
+if(window.visualViewport){
+  const viewport=window.visualViewport
+  let pendingFrame
+  function updateViewport(){
+    cancelAnimationFrame(pendingFrame)
+    pendingFrame=requestAnimationFrame(()=>{
+      const field=document.activeElement
+      const open=field?.matches('input:not([type=range],[type=checkbox],[type=file]), textarea')&&
+        viewport.scale<1.1&&innerHeight-viewport.height>100
+      const css=document.documentElement.style
+      document.body.classList.toggle('keyboard',!!open)
+      if(open){
+        css.setProperty('--visible-height',Math.floor(viewport.height)+'px')
+        css.setProperty('--visible-top',Math.round(viewport.offsetTop)+'px')
+        if(field.closest('dialog')){
+          const r=field.getBoundingClientRect()
+          if(r.bottom>viewport.offsetTop+viewport.height-8||r.top<viewport.offsetTop+8)
+            field.scrollIntoView({block:'center',behavior:'instant'})
+        }
+      }else{
+        css.removeProperty('--visible-height')
+        css.removeProperty('--visible-top')
+      }
+    })
+  }
+  for(const name of ['scroll','resize'])viewport.addEventListener(name,updateViewport)
+  for(const name of ['focusin','focusout'])document.addEventListener(name,updateViewport)
+}
 let session,room,host,nick,microphone,display,ideas=false,master=1,noticeTimer
 let records=[],ack=0,after=0,volumeTimer
 let requested=location.hash.slice(1)
@@ -60,7 +89,7 @@ $('locked').onchange=()=>{
 async function selectRoom(id){
   directory(false)
   requested=id
-  history.replaceState(null,'',location.pathname+'?v=7#'+id)
+  history.replaceState(null,'',location.pathname+'?v=8#'+id)
   $('error').textContent=''
   $('enter').disabled=true
   $('enter').textContent='Войти в комнату'
@@ -100,7 +129,7 @@ $('login').onsubmit=async e=>{
     session=result
     host=!requested
     $('pass').value=''
-    history.replaceState(null,'',location.pathname+'?v=7#'+result.id)
+    history.replaceState(null,'',location.pathname+'?v=8#'+result.id)
     $('lobby').hidden=true
     window.scrollTo(0,0)
     document.body.classList.add('inside')
@@ -110,7 +139,7 @@ $('login').onsubmit=async e=>{
     $('share').hidden=true
     $('roomTitle').hidden=false
     document.querySelector('h2').textContent=host?'Комната готова':'Ждём показ'
-    document.querySelector('#empty p').textContent=host?'Вставь ссылку на фильм или покажи вкладку со звуком.':'Ведущий выберет общее видео или покажет вкладку.'
+    document.querySelector('#empty p').textContent=host?'Выбери видео с устройства или вставь ссылку.':'Ведущий выберет общее видео или покажет вкладку.'
     document.querySelector('#sound span').textContent=host?'У зрителей':'Видео'
     $('status').textContent='Подключение…'
     $('settings').disabled=true
@@ -343,7 +372,7 @@ async function poll(){
     if(!host){
       master=room.volume
       adjust()
-      if(!shared.active&&previous?.sharing!==room.sharing){
+      if(!shared.active&&!embedded.active&&previous?.sharing!==room.sharing){
         if(!room.sharing)waiting('Ждём показ')
         else if(video.srcObject)showScreen(true)
         else waiting('Подключаем видео…')
@@ -353,12 +382,16 @@ async function poll(){
   }catch(e){$('status').textContent='Восстанавливаем связь…';shared.disconnected()}
   if(session)setTimeout(poll,shared.slow||tabControl.slow||embedded.slow?400:900)
 }
+// A fast close and reopen must reach the room in the same order.
+let shareQueue=Promise.resolve()
 function shareState(){
   refreshCapture()
-  send('sharing',{on:!!display,sound:!!display?.getAudioTracks().length})
+  const update={on:!!display,sound:!!display?.getAudioTracks().length}
+  shareQueue=shareQueue.then(()=>session&&send('sharing',update))
 }
 async function stopShare(){
   tabControl.stop()
+  localFile.stop()
   display?.getTracks().forEach(track=>track.stop())
   display=null
   video.srcObject=null
@@ -437,6 +470,7 @@ function adjust(){
   const value=Number($('volume').value)
   document.querySelector('output').value=value+'%'
   if(shared.active){shared.volume(value);return}
+  if(localFile.active){localFile.volume(value);return}
   if(host){
     clearTimeout(volumeTimer)
     volumeTimer=setTimeout(()=>send('volume',{value:value/100}),120)
@@ -458,6 +492,17 @@ $('full').onclick=async()=>{
   if(video.webkitEnterFullscreen&&video.videoWidth)return video.webkitEnterFullscreen()
   notify('Полный экран недоступен')
 }
+function fullLabel(){
+  const large=document.fullscreenElement||$('stage').classList.contains('expanded')
+  const text=large?'Выйти из полноэкранного режима':'На весь экран'
+  $('full').setAttribute('aria-label',text)
+  $('full').title=text
+}
+document.addEventListener('fullscreenchange',fullLabel)
+new MutationObserver(fullLabel).observe($('stage'),{attributes:true,attributeFilter:['class']})
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!document.querySelector('dialog[open]'))$('stage').classList.remove('expanded')
+})
 $('invite').onclick=async()=>{
   try{await navigator.clipboard.writeText(location.href);notify(['localhost','127.0.0.1'].includes(location.hostname)?'Ссылка скопирована. Локальный адрес работает только на этом ПК.':'Ссылка скопирована')}
   catch{prompt('Ссылка на комнату',location.href)}

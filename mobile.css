@@ -1,0 +1,332 @@
+/* The compact layout also covers wide phones turned sideways. */
+@media (max-width: 900px), (max-width: 980px) and (max-height: 510px) and (orientation: landscape) {
+  :root {
+    --page-gap: clamp(8px, 2.8vw, 16px);
+    --player-pad: 10px;
+  }
+
+  body {
+    width: auto;
+    margin: 0;
+    padding: env(safe-area-inset-top)
+             max(var(--page-gap), env(safe-area-inset-right))
+             max(var(--page-gap), env(safe-area-inset-bottom))
+             max(var(--page-gap), env(safe-area-inset-left));
+  }
+
+  button, select, summary { min-height: 44px; }
+  button { min-width: 44px; line-height: 1.2; }
+  input:not([type=checkbox], [type=range]), select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  input:focus { scroll-margin-block: 12px; }
+  input, select { caret-color: #ff95ae; }
+  ::selection { background: #ff95ae; color: #240f21; }
+
+  header, body.inside header {
+    height: auto;
+    min-height: 60px;
+    padding: 6px 0;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  header > strong {
+    font-size: 28px;
+    letter-spacing: -.075em;
+    gap: 4px;
+  }
+  header > strong svg { width: 30px; height: auto; }
+  body.inside header > strong { font-size: 22px; }
+  body.inside header > strong svg { width: 23px; }
+  body.inside header button {
+    padding: 6px 8px;
+    font-size: .8125rem;
+  }
+  #invite { max-width: none; }
+  #invite .inviteLong { display: none; }
+  #invite .inviteShort { display: inline; }
+  #status { display: block; min-width: 0; max-width: 60%; }
+  body.inside header #status {
+    width: 100%;
+    max-width: 100%;
+    order: 5;
+    padding: 2px 0;
+    color: #d7d0e7;
+    font-size: .8125rem;
+  }
+
+  main {
+    flex-direction: column;
+    height: auto;
+    min-height: 0;
+    gap: 12px;
+  }
+  #stage, aside {
+    width: 100%;
+    min-width: 0;
+    border-radius: 16px;
+  }
+
+  #stage { flex: none; }
+
+  body:not(.inside) #stage {
+    height: auto;
+    min-height: min(660px, calc(100dvh - 76px));
+    padding: clamp(10px, 3vw, 22px);
+  }
+  #stage:before {
+    background: linear-gradient(90deg, #130d29bc, #130d294d);
+  }
+  #lobby {
+    margin: auto;
+    width: min(100%, 440px);
+    max-height: none;
+    padding: clamp(14px, 4vw, 22px);
+    overflow: visible;
+    border-radius: 15px;
+    background: #171326f5;
+  }
+  #lobby nav { margin-bottom: 16px; }
+  #lobby nav button { padding: 8px; }
+  #login h1 {
+    font-size: clamp(1.75rem, 7vw, 2.25rem);
+    line-height: 1.07;
+    text-wrap: balance;
+  }
+  #intro { margin-block: 8px 16px; }
+  #options .opts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    column-gap: 10px;
+  }
+  #options .opts label {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    gap: 4px;
+  }
+
+  #options #limit { margin-left: 0; }
+  #error:empty, #issue:empty { display: none; }
+  #list { max-height: none; overflow: visible; }
+  #list button { column-gap: 10px; }
+  #list button > :first-child { min-width: 0; overflow-wrap: anywhere; }
+  #list small { flex: 0 0 auto; }
+
+  body.inside #stage { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
+  body.inside #stage:not(:fullscreen):not(.expanded) {
+    height: auto;
+    min-height: 0;
+  }
+  body.inside #stage.playing:not(:fullscreen):not(.expanded) {
+    min-height: max(280px, 52dvh);
+  }
+  body.inside #stage.shared:not(:fullscreen):not(.expanded) {
+    min-height: max(340px, 58dvh);
+  }
+  body.inside #stage.embedded:not(:fullscreen):not(.expanded) {
+    height: max(440px, calc(100dvh - 90px));
+  }
+  body.inside #stage.shared, body.inside #stage.fileMode.tabControlled {
+    grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr);
+  }
+
+  #stage:not(.playing) #empty {
+    width: min(100%, 510px);
+    padding: 22px 14px;
+    margin: auto;
+    grid-area: 1 / 1;
+  }
+  #empty h2 {
+    font-size: clamp(1.5rem, 6vw, 2rem);
+    letter-spacing: -.035em;
+    text-wrap: balance;
+  }
+  #empty p { margin-block: 8px 14px; }
+  #empty button { margin: 0 2px 6px 0; padding: 8px 12px; }
+
+  #stage.playing:not(.shared) #screen,
+  #stage.playing:not(.shared) #relayCanvas {
+    position: relative;
+    grid-area: 1 / 1;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    background: #08080d;
+  }
+  #stage.shared #film {
+    grid-area: 1 / 1;
+    padding: 0;
+  }
+  #movieBar { grid-area: 2 / 1; padding-inline: var(--player-pad); }
+  #fileBar { padding-inline: var(--player-pad); }
+  #fileSeek { height: 44px; margin: 0; }
+  #movieInfo { min-width: 0; gap: 6px; }
+  #changeFilm { white-space: normal; flex: 0 0 auto; }
+  #timeline { min-width: 0; }
+  #stage.shared #seek { height: 44px; }
+
+  #stage #controls {
+    position: relative;
+    grid-area: 2 / 1;
+    inset: auto;
+    width: 100%;
+    max-width: none;
+    transform: none;
+    gap: 6px;
+    padding: 6px var(--player-pad) 10px;
+    background: #181623;
+    border: 0;
+    border-radius: 0;
+  }
+  #stage.shared #controls, #stage.fileMode.tabControlled #controls { grid-area: 3 / 1; }
+  #stage.playing.idle #controls {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  #stage.playing.idle { cursor: auto; }
+  #stage #controls button {
+    flex: 0 1 auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 10px;
+    font-size: .8125rem;
+  }
+  #stage #controls #full { padding-inline: 8px; font-size: 1.25rem; }
+  #stage #controls #level { position: absolute; inset: auto auto 1px; height: 6px; }
+  #stage #sound {
+    flex: 0 1 auto;
+    min-height: 44px;
+    gap: 6px;
+    padding: 0 4px;
+  }
+  #stage #volume {
+    flex: 0 1 auto;
+    height: 44px;
+    width: clamp(58px, 20vw, 110px);
+  }
+  #stage #sound output { flex: 0 0 36px; font-variant-numeric: tabular-nums; }
+  #stage #notice, #stage #unlock {
+    top: 10px;
+    bottom: auto;
+    max-width: calc(100% - var(--player-pad) * 2);
+    min-height: 44px;
+    padding: 8px 12px;
+    overflow-wrap: anywhere;
+  }
+  #stage #notice { pointer-events: none; }
+  #stage #unlock { top: 56px; }
+
+  #embedView { grid-area: 1 / 1; }
+  #embedHead { padding: 0 var(--player-pad); gap: 6px; }
+  #embedHead span { font-size: .8125rem; }
+  #embedHead button { padding: 5px; font-size: .8125rem; }
+  #embedSlot { overflow: hidden; min-height: 0; min-width: 0; }
+  #embedFrame { min-height: 0; }
+  #embedCue { padding: 6px var(--player-pad) 2px; font-size: .8125rem; }
+
+  body.inside #stage.expanded, body.inside #stage:fullscreen {
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+    border-radius: 0;
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+             env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background-color: #08080d;
+  }
+  body.inside #stage.shared.expanded, body.inside #stage.shared:fullscreen,
+  body.inside #stage.fileMode.expanded, body.inside #stage.fileMode:fullscreen {
+    grid-template-rows: minmax(0, 1fr) auto auto;
+  }
+
+  aside { height: clamp(340px, 64dvh, 560px); }
+  #network {
+    max-height: none;
+    overflow: visible;
+    padding-inline: 12px;
+  }
+  #connection:empty:has(+ #backup[hidden]) { display: none; }
+  #backup { padding-inline: 10px; }
+  #people { max-height: 28%; padding: 6px 12px; }
+  #people > div { gap: 8px; }
+  aside nav button { padding: 10px; }
+  #messages { min-height: 0; padding: 12px; }
+  #composer { padding: 8px 10px; }
+  #composer button { padding: 5px 8px; }
+  #text { min-width: 0; padding: 8px 10px; }
+
+  body.keyboard:has(#text:focus) { padding-bottom: 66px; }
+  body.keyboard #composer:focus-within {
+    position: fixed;
+    z-index: 8;
+    top: max(0px, calc(var(--visible-top, 0px) + var(--visible-height, 100dvh) - 60px));
+    left: max(var(--page-gap), env(safe-area-inset-left));
+    right: max(var(--page-gap), env(safe-area-inset-right));
+    border: 1px solid #ffffff22;
+    border-radius: 14px;
+    background: #191824;
+    padding: 7px 8px;
+  }
+
+  #source, #config {
+    box-sizing: border-box;
+    width: min(440px, calc(100% - max(24px, env(safe-area-inset-left) + env(safe-area-inset-right))));
+    max-width: none;
+    max-height: calc(var(--visible-height, 100dvh) - max(24px, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
+    padding: clamp(14px, 4vw, 22px);
+    border-radius: 16px;
+    overscroll-behavior: contain;
+    overflow: auto;
+  }
+  body.keyboard dialog[open] {
+    inset-block: calc(var(--visible-top, 0px) + max(10px, env(safe-area-inset-top))) auto;
+    margin-block: 0;
+  }
+  #source p { margin-block: 8px 12px; }
+  #demoFilm { margin-top: 2px; padding-inline: 4px; }
+  #source .row, #config .row { gap: 8px; }
+  #source .row button, #config .row button { flex: 1; padding-inline: 8px; }
+  #fallbackTab, #clearFilm { overflow-wrap: anywhere; }
+}
+
+@media (max-width: 540px) {
+  #stage.shared #controls :is(#toggleFilm, #tabToggle, #mic),
+  #stage.embedded #controls :is(#embedCountdown, #embedPause, #mic),
+  #stage.tabControlled #controls :is(#tabToggle, #mic, #share) {
+    flex: 1 1 42%;
+  }
+  #stage #sound { flex: 1 1 100px; }
+  #stage #volume { flex: 1 1 auto; }
+  #stage #sound span { flex-shrink: 0; }
+}
+
+@media (max-width: 980px) and (max-height: 510px) and (orientation: landscape) {
+  body.inside header { min-height: 48px; padding: 2px 0; }
+  body.inside header > strong { margin-right: 0; }
+  body.inside header #status {
+    flex: 1;
+    order: 0;
+    width: auto;
+    margin-inline: 6px auto;
+  }
+  body.inside #stage.playing:not(:fullscreen):not(.expanded),
+  body.inside #stage.shared:not(:fullscreen):not(.expanded),
+  body.inside #stage.embedded:not(:fullscreen):not(.expanded) {
+    height: calc(100dvh - 48px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    min-height: 0;
+  }
+  #stage.shared #movieBar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-top: 0;
+  }
+  #movieInfo { max-width: 62%; }
+  #timeline { flex: 1; }
+  #stage #controls { padding-block: 4px; }
+  #stage #controls button { padding-inline: 8px; }
+  #embedCue { padding-block: 3px; }
+}

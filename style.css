@@ -237,9 +237,20 @@ button:disabled,button[aria-disabled=true]{cursor:default;opacity:.65}
 #stage.tabControlled.playing.idle #controls{opacity:1;pointer-events:auto;visibility:visible}
 #stage.tabControlled #tabToggle{min-width:154px}
 #stage.tabControlled #notice{top:24%;bottom:auto}
+.inviteShort{display:none}
+#localChoice{margin-bottom:16px}
+#localChoice button{width:100%;min-height:44px}
+#fileConfirm p{font-size:.875rem;line-height:1.4;margin:10px 0}
+#fileName{font-weight:600;overflow-wrap:anywhere;color:#fff}
+#fileBar{display:flex;align-items:center;gap:12px;padding:4px 16px 0;z-index:3;min-width:0;background:#161420;font-variant-numeric:tabular-nums;font-size:.875rem}
+#fileSeek{flex:1;width:0;min-width:50px;height:40px;padding:0;accent-color:#ff95ae}
+#stage.fileMode.tabControlled.playing{grid-template-rows:minmax(0,1fr) auto auto;grid-template-columns:100%;background:#000}
+#stage.fileMode.tabControlled.playing #screen,#stage.fileMode.tabControlled.playing #relayCanvas{grid-area:1/1;padding:0}
+#stage.fileMode.tabControlled #fileBar{grid-area:2/1}
+#stage.fileMode.tabControlled #controls{grid-area:3/1;position:relative;inset:auto;transform:none;width:100%;max-width:none;gap:8px;border:0;border-radius:0;padding:6px 10px 12px;background:#161420}
 @media(min-width:901px){
   #stage.tabControlled.playing{grid-template-rows:minmax(0,1fr) auto;grid-template-columns:100%;background:black}
-  #stage.tabControlled.playing #screen,#stage.tabControlled.playing #relayCanvas{grid-area:1/1}
+  #stage.tabControlled.playing #screen,#stage.tabControlled.playing #relayCanvas{position:relative;grid-area:1/1;min-width:0;min-height:0}
   #stage.tabControlled #controls{grid-area:2/1;position:relative;inset:auto;transform:none;width:100%;max-width:none;gap:8px;border:0;border-radius:0;padding:10px;background:#161420}
   #stage.tabControlled #controls button{padding-inline:12px}
   #stage.tabControlled #level{position:absolute;bottom:1px;height:7px}

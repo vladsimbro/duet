@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="ru"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer"><meta name="theme-color" content="#0e0d16">
-<title>Duet · Совместный просмотр</title><link rel="stylesheet" href="style.css?v=7">
-<script defer src="night.js?v=7"></script><script defer src="app.js?v=7"></script><script defer src="player.js?v=7"></script><script defer src="tab.js?v=7"></script><script defer src="embed.js?v=7"></script></head>
+<title>Duet · Совместный просмотр</title><link rel="stylesheet" href="style.css?v=8"><link rel="stylesheet" href="mobile.css?v=8">
+<script defer src="night.js?v=8"></script><script defer src="app.js?v=8"></script><script defer src="player.js?v=8"></script><script defer src="tab.js?v=8"></script><script defer src="embed.js?v=8"></script><script defer src="file.js?v=8"></script></head>
 <body>
 <header><strong><svg viewBox="0 0 42 36" width="42" height="36" fill="currentColor"><path d="M3 7Q3 1 9 5L25 15Q30 18 25 21L9 31Q3 35 3 29Z"/><path d="M20 5L37 15Q42 18 37 21L20 31" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>duet</strong>
 <div id="status">Совместный просмотр</div>
-<button id="invite" hidden>Скопировать ссылку</button>
+<button id="invite" title="Скопировать ссылку" hidden><span class="inviteLong">Скопировать ссылку</span><span class="inviteShort">Ссылка<span class="srOnly"> на комнату, скопировать</span></span></button>
 <button id="settings" hidden>Настройки</button><button id="leave" hidden>Выйти</button></header>
 <main>
 <section id="stage">
@@ -33,6 +33,7 @@
 <p id="tabHint" hidden>Gimobrimo откроется у всех прямо в комнате. Вставь ссылку в общий плеер.</p></div>
 <h1 id="roomTitle" class="srOnly" hidden></h1>
 <video id="film" playsinline preload="auto" disablepictureinpicture hidden></video>
+<video id="fileSource" playsinline preload="auto" disablepictureinpicture hidden></video>
 <div id="movieBar" hidden>
   <div id="movieInfo"><span id="movieStatus" role="status"></span>
     <button id="changeFilm" hidden>Сменить видео</button></div>
@@ -44,6 +45,11 @@
 <button id="recoverScreen" class="primary" hidden>Возобновить показ у меня</button>
 <button id="unlock" hidden>Включить звук и видео</button>
 <div id="tabStatus" hidden role="status"></div>
+<div id="fileBar" hidden>
+  <span id="fileElapsed">0:00</span>
+  <input id="fileSeek" type="range" min="0" step=".1" value="0" aria-label="Перемотка файла у всех">
+  <span id="fileDuration"></span>
+</div>
 <div id="embedView" hidden>
   <div id="embedHead">
     <span>Gimobrimo</span>
@@ -76,11 +82,20 @@
 </main><dialog id="config" aria-labelledby="configTitle"><form id="edit"><h2 id="configTitle">Настройки</h2><div id="editFields"></div><p id="issue" role="alert"></p><div class="row"><button id="cancel" type="button">Отмена</button><button class="primary">Сохранить</button></div></form></dialog>
 <dialog id="source" aria-labelledby="sourceTitle"><form id="sourceForm">
   <h2 id="sourceTitle">Общий плеер</h2>
-  <p id="sourceHelp">Прямое видео или страница фильма на Gimobrimo</p>
+  <p id="sourceHelp">Для общей паузы выбери видео с устройства или прямую ссылку на видео.</p>
+  <div id="localChoice">
+    <input type="file" id="fileInput" accept="video/*,.m4v,.mkv" hidden>
+    <button id="chooseFile" type="button">Выбрать видео с устройства</button>
+    <div id="fileConfirm" hidden>
+      <p id="fileName" dir="auto"></p>
+      <p>Все в комнате увидят видео и услышат его звук. Экран и другие файлы останутся у тебя. При резервном соединении видео идёт через сервер.</p>
+      <button id="playFile" type="button" class="primary">Открыть файл для всех</button>
+    </div>
+  </div>
   <label for="filmUrl">Ссылка на фильм</label>
   <input type="url" required id="filmUrl" name="movie" autocomplete="off" spellcheck="false" maxlength="2048" placeholder="https://gimobrimo.lat/film/…" aria-describedby="sourceNote">
   <button type="button" id="demoFilm">Подставить тестовый ролик</button>
-  <p id="sourceNote">Участники получат ссылку на видео или страницу Gimobrimo. Для прямого видео пауза общая.</p>
+  <p id="sourceNote">Ссылку получат все в комнате. На странице Gimobrimo каждый управляет своим плеером.</p>
   <div id="movieSetup" hidden>
     <p id="movieSteps" role="status"></p>
     <details id="tabOption" class="addon"><summary>Другой способ · показать вкладку с ПК</summary>

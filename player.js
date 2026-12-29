@@ -329,6 +329,7 @@ const shared=(()=>{
   seek.onblur=()=>{dragging=false}
   $('openSource').onclick=$('changeFilm').onclick=()=>{
     if(!host||display||pending||embedded.active)return
+    localFile.reset()
     $('filmUrl').value=''
     $('sourceError').textContent=''
     $('fallbackTab').hidden=true
@@ -341,6 +342,7 @@ const shared=(()=>{
     $('start').click()
   }
   $('filmUrl').oninput=()=>{
+    localFile.clearChoice()
     $('sourceError').textContent=''
     $('fallbackTab').hidden=true
     tabControl.preview($('filmUrl').value)
@@ -348,13 +350,14 @@ const shared=(()=>{
   $('cancelSource').onclick=()=>dialog.close()
   $('demoFilm').onclick=()=>{
     if(probe)return
+    localFile.clearChoice()
     $('filmUrl').value=new URL('demo.mp4',location.href).href
     tabControl.preview('')
     $('fallbackTab').hidden=true
     $('sourceError').textContent=''
     $('loadFilm').focus()
   }
-  dialog.onclose=()=>{probe?.abort();$('filmUrl').value=''}
+  dialog.onclose=()=>{probe?.abort();localFile.cancel();$('filmUrl').value=''}
   dialog.oncancel=e=>{if(pending)e.preventDefault()}
   function inspect(url,signal){
     const test=document.createElement('video')
@@ -386,7 +389,7 @@ const shared=(()=>{
   }
   $('sourceForm').onsubmit=async e=>{
     e.preventDefault()
-    if(probe||!host||pending||display||embedded.active)return
+    if(probe||!host||pending||display||embedded.active||localFile.loading)return
     const input=$('filmUrl').value.trim()
     if(tabControl.open(input))return
     if(!URL.canParse(input)){$('sourceError').textContent='Проверь ссылку на видео.';return}
@@ -399,7 +402,7 @@ const shared=(()=>{
     }
     probe=new AbortController()
     $('sourceError').textContent=''
-    $('filmUrl').disabled=$('loadFilm').disabled=$('clearFilm').disabled=true
+    $('chooseFile').disabled=$('filmUrl').disabled=$('loadFilm').disabled=$('clearFilm').disabled=true
     $('loadFilm').textContent='Проверяем…'
     try{
       const duration=await inspect(url.href,probe.signal)
@@ -414,7 +417,7 @@ const shared=(()=>{
     }
     finally{
       probe=null
-      $('filmUrl').disabled=$('loadFilm').disabled=$('clearFilm').disabled=$('cancelSource').disabled=false
+      $('chooseFile').disabled=$('filmUrl').disabled=$('loadFilm').disabled=$('clearFilm').disabled=$('cancelSource').disabled=false
       $('loadFilm').textContent='Открыть для всех'
     }
   }

@@ -24,6 +24,7 @@ const tabControl=(()=>{
     return /^\/watch\/?$/.test(u.pathname)&&/^\?id=(\d{1,12})$/.exec(u.search)?.[1]||false
   }
   function ask(action,source,target=binding){
+    if(action!=='HELLO'&&target?.file)return localFile.control(action,source)
     const id=crypto.randomUUID()
     const packet={type:'duet:tab:request',action,id}
     if(action!=='HELLO')Object.assign(packet,{handle:target.handle,movieId:target.movieId,source})
@@ -170,12 +171,13 @@ const tabControl=(()=>{
     binding.source=result.source
     hint=''
     if(changed){
-      setState({rev:++serial,available:true,paused:result.paused,position:result.position,author:author||session.me})
+      setState({rev:++serial,available:true,paused:result.paused,position:result.position,author:author||session.me,file:!!binding.file})
     }
     if(changed||ack)broadcast(ack)
   }
   function current(b){
     if(!session||!b||b!==binding||b.track.readyState!=='live'||display?.getVideoTracks()[0]!==b.track)return false
+    if(b.file)return localFile.active
     const info=b.track.getCaptureHandle?.()
     return info?.origin===domain&&info.handle===b.handle
   }
@@ -218,6 +220,11 @@ const tabControl=(()=>{
     check()
     monitor=setInterval(check,700)
   }
+  function bindFile(track){
+    binding={track,file:true}
+    hint=''
+    publish(localFile.status())
+  }
   function stop(){
     detach()
     hint=''
@@ -245,7 +252,8 @@ const tabControl=(()=>{
     if(valid(result)&&result.source===b.source&&result.paused===wanted){
       publish(result,actor,cmd.id)
     }else{
-      const reason=result.error==='blocked'?'Запусти фильм во вкладке вручную.':'Вкладка не подтвердила команду. Проверь плеер.'
+      const reason=b.file?'Не удалось запустить видео. Нажми «Продолжить всем» на устройстве с файлом.':
+        result.error==='blocked'?'Запусти фильм во вкладке вручную.':'Вкладка не подтвердила команду. Проверь плеер.'
       notify(reason)
       broadcast(cmd.id,true)
       if(result.error!=='blocked')unavailable(reason)
@@ -329,7 +337,8 @@ const tabControl=(()=>{
     }
     return rev>state.rev&&!active()
   }
-  return {preview,open,verify,bind,stop,message,poll,sync,
+  return {preview,open,verify,bind,bindFile,check,stop,message,poll,sync,
+    get file(){return active()&&state.file===true},
     get active(){return active()},get paused(){return active()&&state.paused},
     get slow(){return active()&&(host?[...links.values()].some(l=>l.tabV&&!direct(l)):!direct(links.get(room.host)))},
     get revision(){return state.rev},
