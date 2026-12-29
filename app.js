@@ -60,7 +60,7 @@ $('locked').onchange=()=>{
 async function selectRoom(id){
   directory(false)
   requested=id
-  history.replaceState(null,'',location.pathname+'?v=5#'+id)
+  history.replaceState(null,'',location.pathname+'?v=6#'+id)
   $('error').textContent=''
   $('enter').disabled=true
   $('enter').textContent='Войти в комнату'
@@ -100,7 +100,7 @@ $('login').onsubmit=async e=>{
     session=result
     host=!requested
     $('pass').value=''
-    history.replaceState(null,'',location.pathname+'?v=5#'+result.id)
+    history.replaceState(null,'',location.pathname+'?v=6#'+result.id)
     $('lobby').hidden=true
     window.scrollTo(0,0)
     document.body.classList.add('inside')
@@ -110,7 +110,7 @@ $('login').onsubmit=async e=>{
     $('share').hidden=true
     $('roomTitle').hidden=false
     document.querySelector('h2').textContent=host?'Комната готова':'Ждём показ'
-    document.querySelector('#empty p').textContent=host?'В общем плеере каждый может остановить и продолжить фильм.':'Ведущий выберет общее видео или покажет вкладку.'
+    document.querySelector('#empty p').textContent=host?'Вставь ссылку на фильм или покажи вкладку со звуком.':'Ведущий выберет общее видео или покажет вкладку.'
     document.querySelector('#sound span').textContent=host?'У зрителей':'Видео'
     $('status').textContent='Подключение…'
     $('settings').disabled=true
@@ -185,7 +185,7 @@ function showScreen(active){
   $('stage').classList.toggle('playing',active)
   $('empty').hidden=active
   $('share').hidden=!host||!active
-  $('askPause').hidden=host||!active
+  $('askPause').hidden=host||!active||tabControl.active
   if(!active)$('recoverScreen').hidden=true
   if(!active)relayCanvas.hidden=true
   if(active&&!host&&!relayCanvas.hidden)return
@@ -272,7 +272,7 @@ async function describe(link,description){
   const post=data=>{
     link.sending=link.sending.then(()=>send('signal',{to:id,data}))
   }
-  post({description:pc.localDescription.toJSON()})
+  post({description:pc.localDescription.toJSON(),tabV:1})
   pc.onicecandidate=e=>{if(e.candidate)post({candidate:e.candidate.toJSON()})}
 }
 async function offer(link){
@@ -287,6 +287,11 @@ async function offer(link){
 async function accept({from,data}){
   const link=links.get(from)
   if(!link)return
+  if(data.tabV===1&&!link.tabV&&(data.description||data.backup)){
+    link.tabV=true
+    tabControl.sync(link)
+  }
+  if(data.tab){tabControl.message(link,data.tab);return}
   if(data.backup||Number.isSafeInteger(data.latest))return receiveRelay(link,data)
   if(data.jpeg&&link.relay){frames=[];jpeg=true;return}
   if(link.relay)return
@@ -316,6 +321,7 @@ async function poll(){
     room=await api('poll',{after,ack,playback:shared.report()})
     if(!session)return
     shared.receive(room,sent)
+    tabControl.poll(previous)
     $('settings').disabled=false
     showPeople()
     syncLinks()
@@ -339,13 +345,14 @@ async function poll(){
 
     }
   }catch(e){$('status').textContent='Восстанавливаем связь…';shared.disconnected()}
-  if(session)setTimeout(poll,shared.slow?400:900)
+  if(session)setTimeout(poll,shared.slow||tabControl.slow?400:900)
 }
 function shareState(){
   refreshCapture()
   send('sharing',{on:!!display,sound:!!display?.getAudioTracks().length})
 }
 async function stopShare(){
+  tabControl.stop()
   display?.getTracks().forEach(track=>track.stop())
   display=null
   video.srcObject=null
@@ -354,17 +361,28 @@ async function stopShare(){
   shareState()
   await attach()
 }
-$('start').onclick=$('share').onclick=async()=>{
+async function startShare(movieId){
   if(shared.active||shared.busy)return
   if(display)return stopShare()
   if(!navigator.mediaDevices?.getDisplayMedia)return notify('Для показа вкладки открой комнату на ПК в Chrome.')
   $('start').disabled=true
   $('openSource').disabled=true
   try{
-    display=await navigator.mediaDevices.getDisplayMedia({
+    const stream=await navigator.mediaDevices.getDisplayMedia({
       video:{displaySurface:'browser',frameRate:30},audio:true,
-      selfBrowserSurface:'exclude',systemAudio:'exclude',surfaceSwitching:'include'
+      selfBrowserSurface:'exclude',systemAudio:'exclude',surfaceSwitching:movieId?'exclude':'include'
     })
+    if(movieId){
+      let verified=false
+      try{
+        const track=stream.getVideoTracks()[0]
+        verified=await tabControl.verify(track,movieId)&&track.readyState==='live'&&!!session&&!shared.active
+      }finally{
+        if(!verified)stream.getTracks().forEach(track=>track.stop())
+      }
+      if(!verified)return 'Показ не начат. Выбери вкладку открытого фильма в обычном окне Chrome.'
+    }
+    display=stream
     display.getVideoTracks()[0].onended=stopShare
     video.srcObject=display
     video.muted=true
@@ -372,11 +390,14 @@ $('start').onclick=$('share').onclick=async()=>{
     $('share').textContent='Остановить показ'
     await attach()
     shareState()
-    if(!display.getAudioTracks().length)notify('Нет звука. Выбери вкладку и включи передачу её аудио.')
+    if(movieId&&display)tabControl.bind(display.getVideoTracks()[0],movieId)
+    if(display&&!display.getAudioTracks().length)notify('Нет звука. Выбери вкладку и включи передачу её аудио.')
   }catch(e){
+    if(display)await stopShare().catch(()=>{})
     if(e.name!=='NotAllowedError')notify('Не удалось показать вкладку. Проверь разрешения Chrome.')
   }finally{$('start').disabled=$('openSource').disabled=false}
 }
+$('start').onclick=$('share').onclick=()=>startShare()
 $('askPause').onclick=async()=>{
   if(!room.sharing)return
   $('askPause').disabled=true
@@ -414,14 +435,18 @@ function adjust(){
     clearTimeout(volumeTimer)
     volumeTimer=setTimeout(()=>send('volume',{value:value/100}),120)
   }
-  else if(filmGain)filmGain.gain.value=master*value/100
+  else if(filmGain)filmGain.gain.value=tabControl.paused?0:master*value/100
 }
 $('volume').oninput=adjust
-$('full').onclick=()=>{
+$('full').onclick=async()=>{
+  const stage=$('stage')
+  if(stage.classList.contains('expanded'))return stage.classList.remove('expanded')
   if(document.fullscreenElement)return document.exitFullscreen()
-  if($('stage').requestFullscreen)return $('stage').requestFullscreen()
-  if(shared.active){
-    $('stage').classList.toggle('expanded')
+  if(stage.requestFullscreen){
+    try{await stage.requestFullscreen();return}catch{/* keep the room controls on screen */}
+  }
+  if(shared.active||tabControl.active){
+    stage.classList.add('expanded')
     return
   }
   if(video.webkitEnterFullscreen&&video.videoWidth)return video.webkitEnterFullscreen()
@@ -538,11 +563,11 @@ function liveStatus(){
       }else link.waitingSince=null
       const width=link.relay?link.width:video.videoWidth
       state+=width?' · '+width+' px':' · ждём видео'
-      state+=' · показом управляет ведущий'
+      state+=tabControl.active?' · общая пауза':' · показом управляет ведущий'
       if(!link.relay&&video.srcObject&&video.paused){
         state+=' · плеер на паузе'
         $('recoverScreen').hidden=false
-      }else if(width&&link.lastFrame&&performance.now()-link.lastFrame>3000&&!document.hidden){
+      }else if(!tabControl.paused&&width&&link.lastFrame&&performance.now()-link.lastFrame>3000&&!document.hidden){
         state+=' · нет новых кадров'
       }
     }
@@ -600,7 +625,7 @@ async function enableRelay(link){
     rawKey=crypto.getRandomValues(new Uint8Array(32))
     relayKey=crypto.subtle.importKey('raw',rawKey,'AES-GCM',false,['encrypt'])
   }
-  const data={backup:Array.from(rawKey),start:sequence}
+  const data={backup:Array.from(rawKey),start:sequence,tabV:1}
   await send('signal',{to:link.id,data})
   if(!uploadTimer)uploadTimer=setInterval(uploadMedia,1000)
   liveStatus()
@@ -640,7 +665,13 @@ function tap(track){
     processor.onaudioprocess=null
   }}
 }
-let speech,film,encoder,frameTimer,frames=[],lastKey=true,jpeg=false,frameTime=0
+let speech,film,encoder,frameTimer,frames=[],lastKey=true,jpeg=false,frameTime=0,minFrameTime=0
+function resetTabBuffer(){
+  frames=[]
+  film?.take()
+  lastKey=true
+  minFrameTime=frameTime+1
+}
 function refreshCapture(){
   const needed=relayLinks().length>0
   const speechTrack=ctx&&needed&&microphone?.enabled&&microphone.readyState==='live'?microphone:null
@@ -675,7 +706,7 @@ function startFrames(){
       encoder=new VideoEncoder({output:chunk=>{
         const bytes=new Uint8Array(chunk.byteLength)
         chunk.copyTo(bytes)
-        if(!jpeg)frames.push(bytes)
+        if(!jpeg&&chunk.timestamp>=minFrameTime)frames.push(bytes)
       },error:()=>{jpeg=true}})
       encoder.configure({codec:'avc1.42E01F',width:854,height:480,framerate:12,
         bitrate:570000,latencyMode:'realtime',avc:{format:'annexb'}})
@@ -688,8 +719,11 @@ function startFrames(){
     painter.fillRect(0,0,854,480)
     painter.drawImage(video,(854-w)/2,(480-h)/2,w,h)
     if(jpeg){
+      const rev=tabControl.revision,current=display
       if(frames.length<4)canvas.toBlob(async blob=>{
-        if(blob&&display)frames.push(new Uint8Array(await blob.arrayBuffer()))
+        if(!blob)return
+        const bytes=new Uint8Array(await blob.arrayBuffer())
+        if(display===current&&rev===tabControl.revision)frames.push(bytes)
       },'image/jpeg',.48)
       return
     }
@@ -719,7 +753,7 @@ async function uploadMedia(){
     const audio=film?.take()||new Int16Array()
     let size=mic.byteLength+audio.byteLength
     while(images.length&&size+images.reduce((n,b)=>n+b.length,0)>445000)images.pop()
-    const metadata={mic:mic.length,audio:audio.length,jpeg,frames:images.map(f=>f.length)}
+    const metadata={mic:mic.length,audio:audio.length,jpeg,frames:images.map(f=>f.length),tabRevision:tabControl.revision}
     const plain=await new Blob([JSON.stringify(metadata)+'\n',mic,audio,...images]).arrayBuffer()
     const iv=crypto.getRandomValues(new Uint8Array(12))
     const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv},await relayKey,plain)
@@ -770,6 +804,7 @@ function playSamples(bytes,start,destination){
   const source=ctx.createBufferSource()
   source.buffer=buffer
   source.connect(destination)
+  if(destination===filmGain)tabControl.trackSound(source)
   source.start(start)
 }
 function present(link,bytes){
@@ -786,18 +821,21 @@ function present(link,bytes){
   const now=ctx?.currentTime??performance.now()/1000
   let start=link.playAt||0
   if(start<now||start>now+3)start=now+.45
-  const duration=(meta.audio||meta.mic||24000)/24000
+  const duration=(meta.mic||meta.audio||24000)/24000
   link.playAt=start+duration
   if(mic.length&&room.members.find(m=>m.id===link.id)?.mic){
     playSamples(mic,start,ctx?.destination)
     if(new Int16Array(mic.buffer).some(n=>Math.abs(n)>700))link.speaking=Date.now()+1400
   }
-  if(link.id!==room.host||!room.sharing)return
-  playSamples(film,start,filmGain)
+  if(link.id!==room.host||!room.sharing||!tabControl.acceptFrame(meta.tabRevision))return
+  if(!tabControl.paused)playSamples(film,start,filmGain)
   const draw=(frame,index)=>{
-    const delay=Math.max(0,(start-now+duration*index/meta.frames.length)*1000)
+    // At rest the last still is authoritative. Don't queue it behind a second
+    // of audio or show earlier frames that were captured while pausing.
+    if(tabControl.paused&&index!==meta.frames.length-1){frame.close();return}
+    const delay=tabControl.paused?0:Math.max(0,(start-now+duration*index/meta.frames.length)*1000)
     setTimeout(()=>{
-      if(room.sharing&&links.get(link.id)===link){
+      if(room.sharing&&links.get(link.id)===link&&tabControl.acceptFrame(meta.tabRevision)){
         relayView.drawImage(frame,0,0,854,480)
         link.width=854
         link.lastFrame=performance.now()

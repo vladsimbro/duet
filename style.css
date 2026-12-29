@@ -216,3 +216,47 @@ button:disabled,button[aria-disabled=true]{cursor:default;opacity:.65}
   #controls{bottom:4px;padding:4px}
 }
 @media(prefers-reduced-motion:reduce){#controls{transition:none}}
+
+/* The film link stays on the host. Keep room controls visible on touch. */
+#source{max-height:94dvh;overflow:auto}
+#movieSetup p{font-size:.9rem;line-height:1.45;margin:12px 0}
+.joining~#addonBefore{display:none}
+#addonBefore{font-size:.9rem}
+.addon summary{cursor:pointer;color:#ffafc4;line-height:1.4;padding:12px 0;touch-action:manipulation}
+.addon ol{font-size:.9rem;line-height:1.5;padding-left:22px;margin:0 0 12px;color:#ddd5fb}
+.addon li+li{margin-top:8px}
+.addon a{font-weight:600}
+.addon summary:hover,.addon a:hover{color:#ffe0e8}
+.addon code{overflow-wrap:anywhere}
+#captureMovie{width:100%;margin-bottom:14px}
+#sourceForm:has(#captureMovie:not([hidden])) #loadFilm{background:#262436;color:#faf7ff}
+#tabStatus{position:absolute;z-index:3;top:14px;left:14px;padding:10px 14px;max-width:calc(100% - 28px);background:#12101eee;border-radius:12px;font-size:.925rem;line-height:1.4;overflow-wrap:anywhere;pointer-events:none}
+#stage.tabControlled.idle{cursor:auto}
+#stage.tabControlled.playing.idle #controls{opacity:1;pointer-events:auto;visibility:visible}
+#stage.tabControlled #tabToggle{min-width:154px}
+#stage.tabControlled #notice{top:24%;bottom:auto}
+@media(min-width:901px){
+  #stage.tabControlled.playing{grid-template-rows:minmax(0,1fr) auto;grid-template-columns:100%;background:black}
+  #stage.tabControlled.playing #screen,#stage.tabControlled.playing #relayCanvas{grid-area:1/1}
+  #stage.tabControlled #controls{grid-area:2/1;position:relative;inset:auto;transform:none;width:100%;max-width:none;gap:8px;border:0;border-radius:0;padding:10px;background:#161420}
+  #stage.tabControlled #controls button{padding-inline:12px}
+  #stage.tabControlled #level{position:absolute;bottom:1px;height:7px}
+}
+@media(max-width:900px){
+  #stage.tabControlled #controls{padding:6px;gap:6px}
+  #stage.tabControlled #controls button{font-size:.875rem}
+  #stage.tabControlled #full{min-width:44px}
+  #stage.tabControlled #sound{padding:0}
+  #stage.tabControlled #sound span{display:none}
+  #stage.tabControlled #level{position:absolute;bottom:1px;height:7px}
+  #stage.tabControlled.playing #screen,#stage.tabControlled.playing #relayCanvas{padding-bottom:80px}
+  #tabStatus{top:8px;left:8px;font-size:.875rem;padding:8px 12px}
+}
+@media(max-width:540px){
+  #stage.tabControlled #tabToggle{flex:1 0 44%;min-width:0}
+  #stage.tabControlled #mic{flex:1 0 40%}
+  #stage.tabControlled #controls{bottom:8px}
+  #stage.tabControlled #sound,#stage.tabControlled #volume{flex:1}
+  #stage.tabControlled #share{font-size:.8rem}
+  #stage.tabControlled.playing #screen,#stage.tabControlled.playing #relayCanvas{padding-bottom:120px}
+}

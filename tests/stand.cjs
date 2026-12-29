@@ -11,7 +11,7 @@ async function start({baseline=false,oldServer=baseline,rtt=0}={}){
     ?execFileSync('git',['show','29fb0e5:'+name],{cwd:root,encoding:'utf8'})
     :readFileSync(resolve(root,name),'utf8')
   const files=new Map()
-  for(const name of ['index.html','app.js','style.css','night.js',...baseline?[]:['player.js']]){
+  for(const name of ['index.html','app.js','style.css','night.js',...baseline?[]:['player.js','tab.js']]){
     let contents=read(name)
     if(name==='app.js'){
       contents=contents.replace(/const endpoint='https:\/\/[^']+\/api'/,"const endpoint=location.origin+'/api'")

@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Duet · Пауза для всех",
+  "description": "Управление фильмом в выбранной ведущим вкладке Gimobrimo из комнаты Duet.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "106",
+  "permissions": ["storage"],
+  "background": { "service_worker": "worker.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://vladsimbro.github.io/duet/*"],
+      "js": ["client.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED"
+    },
+    {
+      "matches": ["https://gimobrimo.lat/watch*"],
+      "js": ["capture.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED"
+    },
+    {
+      "matches": ["https://theatre.standoffyc.com/*"],
+      "js": ["video.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED",
+      "all_frames": true
+    }
+  ]
+}

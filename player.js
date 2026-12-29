@@ -218,6 +218,12 @@ const shared=(()=>{
     link.control=channel
     let last=-Infinity
     channel.onmessage=event=>{
+      if(typeof event.data==='string'&&event.data.startsWith('tab:')){
+        if(event.data.length<600){
+          try{tabControl.message(link,JSON.parse(event.data.slice(4)))}catch{/* Ignore malformed messages. */}
+        }
+        return
+      }
       if(!session||links.get(link.id)!==link||typeof event.data!=='string'||event.data.length>40)return
       const hint=/^(?:(\d{1,15}):)?(\d{1,15})$/.exec(event.data)
       if(!hint||Number(hint[2])<=(state?.revision??0)||performance.now()-last<60)return
@@ -238,7 +244,7 @@ const shared=(()=>{
         })
       }else snapshot()
     }
-    channel.onopen=()=>{if(active())snapshot()}
+    channel.onopen=()=>{if(active())snapshot();tabControl.sync(link)}
   }
   function wake(){
     const paused=pending.action==='PAUSE'&&state.commandId===pending.commandId&&state.state==='paused'
@@ -320,6 +326,7 @@ const shared=(()=>{
     $('filmUrl').value=''
     $('sourceError').textContent=''
     $('fallbackTab').hidden=true
+    tabControl.preview('')
     dialog.showModal()
   }
   $('fallbackTab').onclick=()=>{
@@ -327,11 +334,16 @@ const shared=(()=>{
     dialog.close()
     $('start').click()
   }
-  $('filmUrl').oninput=()=>{$('sourceError').textContent='';$('fallbackTab').hidden=true}
+  $('filmUrl').oninput=()=>{
+    $('sourceError').textContent=''
+    $('fallbackTab').hidden=true
+    tabControl.preview($('filmUrl').value)
+  }
   $('cancelSource').onclick=()=>dialog.close()
   $('demoFilm').onclick=()=>{
     if(probe)return
     $('filmUrl').value=new URL('demo.mp4',location.href).href
+    tabControl.preview('')
     $('fallbackTab').hidden=true
     $('sourceError').textContent=''
     $('loadFilm').focus()
@@ -370,6 +382,7 @@ const shared=(()=>{
     e.preventDefault()
     if(probe||!host||pending||display)return
     const input=$('filmUrl').value.trim()
+    if(tabControl.open(input))return
     if(!URL.canParse(input)){$('sourceError').textContent='Проверь ссылку на видео.';return}
     const url=new URL(input)
     if(url.protocol!=='https:'||url.username||url.password||/[\s\\?#]/.test(input)||
@@ -401,6 +414,6 @@ const shared=(()=>{
   }
   $('clearFilm').onclick=async()=>{if(await command('CLEAR'))dialog.close()}
   media.crossOrigin='anonymous'
-  return {receive,report,memberStatus,disconnected,connect,volume,
+  return {receive,report,memberStatus,disconnected,connect,volume,now,
     get active(){return active()},get state(){return state},get busy(){return !!pending||!!probe},get slow(){return slow()}}
 })()
