@@ -2,8 +2,8 @@
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="theme-color" content="#0e0d16">
-<title>Duet · Совместный просмотр</title><link rel="stylesheet" href="style.css?v=6">
-<script defer src="night.js?v=6"></script><script defer src="app.js?v=6"></script><script defer src="player.js?v=6"></script><script defer src="tab.js?v=6"></script></head>
+<title>Duet · Совместный просмотр</title><link rel="stylesheet" href="style.css?v=7">
+<script defer src="night.js?v=7"></script><script defer src="app.js?v=7"></script><script defer src="player.js?v=7"></script><script defer src="tab.js?v=7"></script><script defer src="embed.js?v=7"></script></head>
 <body>
 <header><strong><svg viewBox="0 0 42 36" width="42" height="36" fill="currentColor"><path d="M3 7Q3 1 9 5L25 15Q30 18 25 21L9 31Q3 35 3 29Z"/><path d="M20 5L37 15Q42 18 37 21L20 31" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></svg>duet</strong>
 <div id="status">Совместный просмотр</div>
@@ -25,12 +25,12 @@
 <label><input id="locked" type="checkbox"> Пароль</label></div>
 <label id="passrow" hidden>Пароль комнаты<input id="pass" type="password" maxlength="100" autocomplete="off"></label></div><button class="primary" id="enter">Создать комнату</button>
 <p id="error" role="alert"></p>
-<details id="addonBefore" class="addon" hidden><summary>Общая пауза для Gimobrimo на ПК</summary></details>
+<details id="addonBefore" class="addon" hidden><summary>Дополнительно · управление вкладкой с ПК</summary></details>
 </form></div>
 <div id="empty" hidden><h2></h2><p></p>
 <button id="openSource" class="primary" hidden>Общий плеер</button>
 <button id="start">Показ вкладки</button>
-<p id="tabHint" hidden>Для Gimobrimo вставь ссылку в общий плеер. Обычным показом вкладки управляет ведущий.</p></div>
+<p id="tabHint" hidden>Gimobrimo откроется у всех прямо в комнате. Вставь ссылку в общий плеер.</p></div>
 <h1 id="roomTitle" class="srOnly" hidden></h1>
 <video id="film" playsinline preload="auto" disablepictureinpicture hidden></video>
 <div id="movieBar" hidden>
@@ -44,7 +44,18 @@
 <button id="recoverScreen" class="primary" hidden>Возобновить показ у меня</button>
 <button id="unlock" hidden>Включить звук и видео</button>
 <div id="tabStatus" hidden role="status"></div>
+<div id="embedView" hidden>
+  <div id="embedHead">
+    <span>Gimobrimo</span>
+    <button id="embedReload" type="button">Обновить у меня</button>
+    <button id="embedClose" type="button" hidden>Закрыть у всех</button>
+  </div>
+  <div id="embedSlot"></div>
+  <div id="embedCue" role="status" aria-live="polite" aria-atomic="true"></div>
+</div>
 <div id="controls" hidden>
+<button id="embedCountdown" class="primary" hidden>Отсчёт 3 с</button>
+<button id="embedPause" hidden>Попросить паузу</button>
 <button id="toggleFilm" class="primary" hidden></button>
 <button id="tabToggle" class="primary" hidden>Пауза для всех</button>
 <meter hidden id="level" max="1" aria-label="Уровень микрофона"></meter><button id="mic" aria-pressed="false">Микрофон выкл.</button>
@@ -69,9 +80,11 @@
   <label for="filmUrl">Ссылка на фильм</label>
   <input type="url" required id="filmUrl" name="movie" autocomplete="off" spellcheck="false" maxlength="2048" placeholder="https://gimobrimo.lat/film/…" aria-describedby="sourceNote">
   <button type="button" id="demoFilm">Подставить тестовый ролик</button>
-  <p id="sourceNote">Адрес открытого видеофайла получат все в комнате. Ссылку на Gimobrimo откроет только ведущий на ПК.</p>
+  <p id="sourceNote">Участники получат ссылку на видео или страницу Gimobrimo. Для прямого видео пауза общая.</p>
   <div id="movieSetup" hidden>
     <p id="movieSteps" role="status"></p>
+    <details id="tabOption" class="addon"><summary>Другой способ · показать вкладку с ПК</summary>
+    <p id="addonState" role="status"></p>
     <details id="addonHelp" class="addon"><summary>Как подключить общую паузу</summary>
       <ol>
         <li><a href="duet-tab.zip" download>Скачай расширение Duet</a> на ПК и распакуй архив.</li>
@@ -79,8 +92,9 @@
         <li>Открой Duet заново в обычном окне Chrome до создания комнаты. Гостям на iPhone установка не нужна.</li>
       </ol>
     </details>
-    <p id="addonState" role="status"></p>
+    <button type="button" id="openTabFilm">Открыть в отдельной вкладке</button>
     <button type="button" id="captureMovie" class="primary" hidden>Выбрать вкладку фильма</button>
+    </details>
   </div>
   <p id="sourceError" role="alert"></p>
   <button type="button" id="fallbackTab" hidden>Показать вкладку · управляет ведущий</button>

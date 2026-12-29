@@ -218,6 +218,12 @@ const shared=(()=>{
     link.control=channel
     let last=-Infinity
     channel.onmessage=event=>{
+      if(typeof event.data==='string'&&event.data.startsWith('embed:')){
+        if(event.data.length<512){
+          try{embedded.message(link,JSON.parse(event.data.slice(6)))}catch{/* Ignore malformed messages. */}
+        }
+        return
+      }
       if(typeof event.data==='string'&&event.data.startsWith('tab:')){
         if(event.data.length<600){
           try{tabControl.message(link,JSON.parse(event.data.slice(4)))}catch{/* Ignore malformed messages. */}
@@ -244,7 +250,7 @@ const shared=(()=>{
         })
       }else snapshot()
     }
-    channel.onopen=()=>{if(active())snapshot();tabControl.sync(link)}
+    channel.onopen=()=>{if(active())snapshot();tabControl.sync(link);embedded.sync(link)}
   }
   function wake(){
     const paused=pending.action==='PAUSE'&&state.commandId===pending.commandId&&state.state==='paused'
@@ -322,7 +328,7 @@ const shared=(()=>{
   }
   seek.onblur=()=>{dragging=false}
   $('openSource').onclick=$('changeFilm').onclick=()=>{
-    if(!host||display||pending)return
+    if(!host||display||pending||embedded.active)return
     $('filmUrl').value=''
     $('sourceError').textContent=''
     $('fallbackTab').hidden=true
@@ -380,7 +386,7 @@ const shared=(()=>{
   }
   $('sourceForm').onsubmit=async e=>{
     e.preventDefault()
-    if(probe||!host||pending||display)return
+    if(probe||!host||pending||display||embedded.active)return
     const input=$('filmUrl').value.trim()
     if(tabControl.open(input))return
     if(!URL.canParse(input)){$('sourceError').textContent='Проверь ссылку на видео.';return}

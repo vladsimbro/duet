@@ -27,6 +27,7 @@ async function test(extension){
       assert.equal(await host.evaluate(()=>shared.active),false)
     }
     await host.fill('#filmUrl','https://gimobrimo.lat/series/11380/')
+    await host.click('#tabOption > summary')
     await host.waitForFunction(()=>!document.getElementById('addonState').textContent.includes('Проверяем'))
     assert.match(await host.textContent('#addonState'),extension?/Расширение подключено/:/Без расширения/)
     await shot(host,'setup-'+extension)

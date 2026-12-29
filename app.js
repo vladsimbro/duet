@@ -60,7 +60,7 @@ $('locked').onchange=()=>{
 async function selectRoom(id){
   directory(false)
   requested=id
-  history.replaceState(null,'',location.pathname+'?v=6#'+id)
+  history.replaceState(null,'',location.pathname+'?v=7#'+id)
   $('error').textContent=''
   $('enter').disabled=true
   $('enter').textContent='Войти в комнату'
@@ -72,7 +72,7 @@ async function selectRoom(id){
     const info=await api('info',{id})
     if(id!==requested)return
     document.querySelector('h1').textContent=info.title
-    $('intro').textContent=(info.locked?'По паролю':'Открытая комната')+' · '+info.count+' из '+info.limit
+    $('intro').textContent=(info.locked?'По паролю':'Открытая комната')+' · '+info.count+' из '+info.limit+'. Ведущий может открыть страницу Gimobrimo у всех.'
     $('locked').checked=info.locked
     $('locked').onchange()
     $('enter').disabled=false
@@ -100,7 +100,7 @@ $('login').onsubmit=async e=>{
     session=result
     host=!requested
     $('pass').value=''
-    history.replaceState(null,'',location.pathname+'?v=6#'+result.id)
+    history.replaceState(null,'',location.pathname+'?v=7#'+result.id)
     $('lobby').hidden=true
     window.scrollTo(0,0)
     document.body.classList.add('inside')
@@ -272,7 +272,7 @@ async function describe(link,description){
   const post=data=>{
     link.sending=link.sending.then(()=>send('signal',{to:id,data}))
   }
-  post({description:pc.localDescription.toJSON(),tabV:1})
+  post({description:pc.localDescription.toJSON(),tabV:1,embedV:1})
   pc.onicecandidate=e=>{if(e.candidate)post({candidate:e.candidate.toJSON()})}
 }
 async function offer(link){
@@ -287,6 +287,11 @@ async function offer(link){
 async function accept({from,data}){
   const link=links.get(from)
   if(!link)return
+  if(data.embedV===1&&!link.embedV&&(data.description||data.backup)){
+    link.embedV=true
+    embedded.sync(link)
+  }
+  if(data.embed){embedded.message(link,data.embed);return}
   if(data.tabV===1&&!link.tabV&&(data.description||data.backup)){
     link.tabV=true
     tabControl.sync(link)
@@ -325,6 +330,7 @@ async function poll(){
     $('settings').disabled=false
     showPeople()
     syncLinks()
+    embedded.poll(previous)
     for(const signal of room.signals){
       try{await accept(signal)}catch{const link=links.get(signal.from);if(link)enableRelay(link)}
       ack=signal.seq
@@ -345,7 +351,7 @@ async function poll(){
 
     }
   }catch(e){$('status').textContent='Восстанавливаем связь…';shared.disconnected()}
-  if(session)setTimeout(poll,shared.slow||tabControl.slow?400:900)
+  if(session)setTimeout(poll,shared.slow||tabControl.slow||embedded.slow?400:900)
 }
 function shareState(){
   refreshCapture()
@@ -362,7 +368,7 @@ async function stopShare(){
   await attach()
 }
 async function startShare(movieId){
-  if(shared.active||shared.busy)return
+  if(shared.active||shared.busy||embedded.active)return
   if(display)return stopShare()
   if(!navigator.mediaDevices?.getDisplayMedia)return notify('Для показа вкладки открой комнату на ПК в Chrome.')
   $('start').disabled=true
@@ -445,7 +451,7 @@ $('full').onclick=async()=>{
   if(stage.requestFullscreen){
     try{await stage.requestFullscreen();return}catch{/* keep the room controls on screen */}
   }
-  if(shared.active||tabControl.active){
+  if(shared.active||tabControl.active||embedded.active){
     stage.classList.add('expanded')
     return
   }
@@ -625,7 +631,7 @@ async function enableRelay(link){
     rawKey=crypto.getRandomValues(new Uint8Array(32))
     relayKey=crypto.subtle.importKey('raw',rawKey,'AES-GCM',false,['encrypt'])
   }
-  const data={backup:Array.from(rawKey),start:sequence,tabV:1}
+  const data={backup:Array.from(rawKey),start:sequence,tabV:1,embedV:1}
   await send('signal',{to:link.id,data})
   if(!uploadTimer)uploadTimer=setInterval(uploadMedia,1000)
   liveStatus()

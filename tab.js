@@ -45,12 +45,16 @@ const tabControl=(()=>{
     const token=++previewId
     movieId=identify(value)
     setup.hidden=!movieId
+    $('tabOption').open=false
+    $('tabOption').hidden=!navigator.mediaDevices?.getDisplayMedia
+    $('openTabFilm').textContent='Открыть в отдельной вкладке'
     $('captureMovie').hidden=true
-    $('loadFilm').textContent=movieId?'Открыть фильм':'Открыть для всех'
+    $('loadFilm').textContent=movieId?'Открыть в комнате':'Открыть для всех'
+    $('filmUrl').setAttribute('aria-describedby',movieId?'movieSteps':'sourceNote')
     $('demoFilm').hidden=$('sourceNote').hidden=!!movieId
     if(!movieId)return
     $('movieSteps').textContent=shared.active?'Сначала закрой текущее видео у всех.':
-      'Фильм откроется у тебя на ПК. Запусти его и вернись сюда, чтобы показать вкладку со звуком.'
+      'Страница откроется у всех в Duet без установки. Каждый нажимает пуск и паузу в своём плеере. Для старта вместе есть общий отсчёт.'
     $('addonState').textContent='Проверяем расширение…'
     $('addonHelp').open=false
     installed=false
@@ -62,11 +66,16 @@ const tabControl=(()=>{
         'Без расширения паузой управляешь ты. Остальные смогут попросить паузу в чате.'
     })
   }
-  function open(input){
+  $('openTabFilm').onclick=()=>open($('filmUrl').value,true)
+  function open(input,inTab=false){
     const id=identify(input)
     if(id===undefined)return false
     if(!id)$('sourceError').textContent='Вставь ссылку на фильм или сериал без дополнительных параметров.'
-    else if(shared.active)$('sourceError').textContent='Закрой общее видео перед показом вкладки.'
+    else if(shared.active)$('sourceError').textContent='Сначала закрой общее видео у всех.'
+    else if(!inTab){
+      if(embedded.open(id))$('source').close()
+      else $('sourceError').textContent='Дождись подключения к комнате и повтори.'
+    }
     else if(!navigator.mediaDevices?.getDisplayMedia)$('sourceError').textContent='Для показа открой комнату на ПК в Chrome. На iPhone можно войти по приглашению.'
     else{
       if(movieId!==id)preview(input)
@@ -74,7 +83,7 @@ const tabControl=(()=>{
       $('sourceError').textContent=''
       $('movieSteps').textContent='Запусти фильм. В окне выбора укажи только вкладку фильма и включи передачу звука. Зрители увидят всё её содержимое.'
       $('captureMovie').hidden=false
-      $('loadFilm').textContent='Открыть ещё раз'
+      $('openTabFilm').textContent='Открыть вкладку ещё раз'
     }
     return true
   }

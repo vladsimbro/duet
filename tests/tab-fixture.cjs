@@ -120,7 +120,8 @@ async function launchFixture({rtt=40,extension=true,webKitGuest=false}={}){
       await host.bringToFront()
       await host.click('#openSource')
       await host.fill('#filmUrl','https://gimobrimo.lat/film/11380/')
-      const [tab]=await Promise.all([ctx.waitForEvent('page'),host.click('#loadFilm')])
+      await host.click('#tabOption > summary')
+      const [tab]=await Promise.all([ctx.waitForEvent('page'),host.click('#openTabFilm')])
       movie=tab
       await movie.waitForURL(watch)
       await movie.bringToFront()
